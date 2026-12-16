@@ -1,0 +1,151 @@
+---
+// Vœux de fin d'année : un bandeau sous la navigation et une neige légère.
+//
+// S'efface tout seul : rien n'est affiché avant le 15 décembre ni après le
+// 4 janvier, sans redéploiement. Le texte reste dans le HTML (masqué) pour
+// que la page soit identique pour tous à la génération.
+// Respecte « réduire les animations » : le bandeau reste, la neige non.
+import type { Locale } from "../i18n/utils";
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+
+const WISHES: Record<Locale, { title: string; text: string; close: string }> = {
+  fr: { title: "Bonnes fêtes de fin d'année", text: "Et un budget serein pour 2027.", close: "Fermer" },
+  en: { title: "Happy holidays", text: "And a calm budget for 2027.", close: "Close" },
+  es: { title: "Felices fiestas", text: "Y un presupuesto sereno para 2027.", close: "Cerrar" },
+  pt: { title: "Boas festas", text: "E um orçamento tranquilo para 2027.", close: "Fechar" },
+  de: { title: "Frohe Festtage", text: "Und ein entspanntes Budget für 2027.", close: "Schließen" },
+  it: { title: "Buone feste", text: "E un budget sereno per il 2027.", close: "Chiudi" },
+  ar: { title: "أطيب التمنيات بالعام الجديد", text: "وميزانية مطمئنة في 2027.", close: "إغلاق" },
+  ja: { title: "よいお年をお迎えください", text: "2027年も、落ち着いた家計を。", close: "閉じる" },
+};
+const w = WISHES[locale] ?? WISHES.en;
+---
+
+<div id="holidays" class="holidays" hidden data-from="2026-12-15" data-until="2027-01-04">
+  <canvas class="holidays-snow" aria-hidden="true"></canvas>
+  <div class="container-app">
+    <div class="holidays-card" role="status">
+      <svg class="holidays-star" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 1.5l2.1 7.2 7.4 3.3-7.4 3.3L12 22.5l-2.1-7.2L2.5 12l7.4-3.3z" fill="currentColor"></path>
+      </svg>
+      <p class="holidays-text">
+        <strong class="holidays-title">
+          {[...w.title].map((ch, i) => (
+            <span style={`animation-delay:${200 + i * 45}ms`}>{ch === " " ? " " : ch}</span>
+          ))}
+        </strong>
+        <span class="holidays-sub">{w.text}</span>
+      </p>
+      <button type="button" class="holidays-close" aria-label={w.close}>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .holidays { position: relative; padding-top: 1rem; }
+  .holidays-snow { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 40; }
+  .holidays-card {
+    position: relative; z-index: 41; margin-inline: auto; width: fit-content; max-width: 100%;
+    display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.6rem 0.75rem 0.6rem 1rem; border-radius: 999px;
+    border: 1px solid rgb(52 211 153 / 0.35);
+    background: linear-gradient(100deg, rgb(52 211 153 / 0.14), rgb(255 255 255 / 0.04));
+    box-shadow: 0 0 40px rgb(52 211 153 / 0.12);
+    animation: holidays-in 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .holidays-star { flex: none; color: rgb(110 231 183); animation: holidays-twinkle 2.6s ease-in-out infinite; }
+  .holidays-text { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.5rem; margin: 0; font-size: 0.95rem; line-height: 1.35; }
+  .holidays-title { font-weight: 700; color: #fff; }
+  .holidays-title span { display: inline-block; opacity: 0; animation: holidays-letter 520ms cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+  /* L'arabe se lie d'une lettre à l'autre : on ne le découpe pas. */
+  :global([dir="rtl"]) .holidays-title span { display: inline; opacity: 1; animation: none; }
+  .holidays-sub { color: rgb(255 255 255 / 0.72); }
+  .holidays-close {
+    flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 999px;
+    color: rgb(255 255 255 / 0.6); transition: color 150ms, background-color 150ms;
+  }
+  .holidays-close:hover { color: #fff; background: rgb(255 255 255 / 0.08); }
+  .holidays-close:focus-visible { outline: 2px solid rgb(110 231 183); outline-offset: 2px; }
+  @keyframes holidays-in { from { opacity: 0; transform: translateY(-10px) scale(0.97); } to { opacity: 1; transform: none; } }
+  @keyframes holidays-letter { from { opacity: 0; transform: translateY(0.5em); } to { opacity: 1; transform: none; } }
+  @keyframes holidays-twinkle { 0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; } 50% { transform: scale(0.72) rotate(45deg); opacity: 0.55; } }
+  @media (prefers-reduced-motion: reduce) {
+    .holidays-card, .holidays-star, .holidays-title span { animation: none; opacity: 1; }
+    .holidays-snow { display: none; }
+  }
+</style>
+
+<script is:inline>
+  (function () {
+    var root = document.getElementById("holidays");
+    if (!root) return;
+    var today = new Date().toISOString().slice(0, 10);
+    var closed = false;
+    try { closed = sessionStorage.getItem("holidays-closed") === "1"; } catch (e) {}
+    if (closed || today < root.dataset.from || today > root.dataset.until) return;
+    root.hidden = false;
+
+    var canvas = root.querySelector("canvas");
+    var raf = 0;
+    root.querySelector(".holidays-close").addEventListener("click", function () {
+      root.hidden = true;
+      cancelAnimationFrame(raf);
+      try { sessionStorage.setItem("holidays-closed", "1"); } catch (e) {}
+    });
+
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    var ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var W = 0, H = 0, flakes = [];
+    function resize() {
+      W = window.innerWidth; H = window.innerHeight;
+      canvas.width = W * dpr; canvas.height = H * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      var n = Math.round(Math.min(70, Math.max(24, W / 22)));
+      flakes = [];
+      for (var i = 0; i < n; i++) {
+        flakes.push({
+          x: Math.random() * W, y: Math.random() * H,
+          r: 0.8 + Math.random() * 2.2,
+          v: 14 + Math.random() * 26,
+          sway: 8 + Math.random() * 18,
+          phase: Math.random() * 6.28,
+          mint: Math.random() < 0.3,
+          a: 0.25 + Math.random() * 0.45,
+        });
+      }
+    }
+    resize();
+    window.addEventListener("resize", resize);
+    var last = performance.now();
+    function frame(now) {
+      var dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      ctx.clearRect(0, 0, W, H);
+      for (var i = 0; i < flakes.length; i++) {
+        var f = flakes[i];
+        f.y += f.v * dt;
+        f.phase += dt * 0.8;
+        if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; }
+        var x = f.x + Math.sin(f.phase) * f.sway;
+        ctx.beginPath();
+        ctx.arc(x, f.y, f.r, 0, 6.2832);
+        ctx.fillStyle = f.mint ? "rgba(110,231,183," + f.a + ")" : "rgba(255,255,255," + f.a + ")";
+        ctx.fill();
+      }
+      raf = requestAnimationFrame(frame);
+    }
+    raf = requestAnimationFrame(frame);
+    document.addEventListener("visibilitychange", function () {
+      cancelAnimationFrame(raf);
+      if (!document.hidden && !root.hidden) { last = performance.now(); raf = requestAnimationFrame(frame); }
+    });
+  })();
+</script>
