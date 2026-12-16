@@ -1,0 +1,36 @@
+<fr-FR>
+NETbudget 2.0.9 : Quinze devises de plus, dont le franc Pacifique, le kwanza angolais, le sol péruvien, le real brésilien et les pesos d'Amérique latine. En formule gratuite, regarder une vidéo ouvre trois conseils du Coach pendant 24 h. Les montants officiels cités dans les conseils se mettent à jour sans attendre une nouvelle version.
+</fr-FR>
+<ar>
+NETbudget 2.0.9: خمس عشرة عملة إضافية، منها الفرنك الباسيفيكي والكوانزا الأنغولية والسول البيروفي والريال البرازيلي وبيزوات أمريكا اللاتينية. في الباقة المجانية، مشاهدة فيديو تفتح ثلاث نصائح من المدرّب لمدة 24 ساعة. المبالغ الرسمية المذكورة في النصائح تُحدَّث دون انتظار إصدار جديد.
+</ar>
+<de-DE>
+NETbudget 2.0.9: Fünfzehn weitere Währungen, darunter CFP-Franc, angolanischer Kwanza, peruanischer Sol, brasilianischer Real und die Pesos Lateinamerikas. In der kostenlosen Version öffnet ein Video drei Coach-Tipps für 24 Stunden. Offizielle Beträge in den Tipps werden aktualisiert, ohne auf eine neue Version zu warten.
+</de-DE>
+<en-AU>
+NETbudget 2.0.9: Fifteen more currencies, including the CFP franc, the Angolan kwanza, the Peruvian sol, the Brazilian real and the Latin American pesos. On the free plan, watching a video opens three Coach tips for 24 hours. Official amounts quoted in the tips now update without waiting for a new version.
+</en-AU>
+<en-CA>
+NETbudget 2.0.9: Fifteen more currencies, including the CFP franc, the Angolan kwanza, the Peruvian sol, the Brazilian real and the Latin American pesos. On the free plan, watching a video opens three Coach tips for 24 hours. Official amounts quoted in the tips now update without waiting for a new version.
+</en-CA>
+<en-GB>
+NETbudget 2.0.9: Fifteen more currencies, including the CFP franc, the Angolan kwanza, the Peruvian sol, the Brazilian real and the Latin American pesos. On the free plan, watching a video opens three Coach tips for 24 hours. Official amounts quoted in the tips now update without waiting for a new version.
+</en-GB>
+<en-US>
+NETbudget 2.0.9: Fifteen more currencies, including the CFP franc, the Angolan kwanza, the Peruvian sol, the Brazilian real and the Latin American pesos. On the free plan, watching a video opens three Coach tips for 24 hours. Official amounts quoted in the tips now update without waiting for a new version.
+</en-US>
+<es-ES>
+NETbudget 2.0.9: Quince divisas más, entre ellas el franco CFP, el kwanza angoleño, el sol peruano, el real brasileño y los pesos de América Latina. En el plan gratuito, ver un vídeo abre tres consejos del Coach durante 24 horas. Los importes oficiales citados en los consejos se actualizan sin esperar a una nueva versión.
+</es-ES>
+<it-IT>
+NETbudget 2.0.9: Quindici valute in più, tra cui il franco CFP, il kwanza angolano, il sol peruviano, il real brasiliano e i pesos dell'America Latina. Nel piano gratuito, guardare un video apre tre consigli del Coach per 24 ore. Gli importi ufficiali citati nei consigli si aggiornano senza attendere una nuova versione.
+</it-IT>
+<ja-JP>
+NETbudget 2.0.9：CFPフラン、アンゴラ・クワンザ、ペルー・ソル、ブラジル・レアル、中南米のペソなど15通貨を追加しました。無料プランでは、動画を1本見るとコーチのアドバイス3件が24時間表示されます。アドバイス内の公的な金額は、新しいバージョンを待たずに更新されます。
+</ja-JP>
+<pt-BR>
+NETbudget 2.0.9: Mais quinze moedas, incluindo o franco CFP, o kwanza angolano, o sol peruano, o real brasileiro e os pesos da América Latina. No plano gratuito, assistir a um vídeo abre três dicas do Coach por 24 horas. Os valores oficiais citados nas dicas são atualizados sem esperar por uma nova versão.
+</pt-BR>
+<pt-PT>
+NETbudget 2.0.9: Mais quinze moedas, incluindo o franco CFP, o kwanza angolano, o sol peruano, o real brasileiro e os pesos da América Latina. No plano gratuito, ver um vídeo abre três conselhos do Coach durante 24 horas. Os montantes oficiais citados nos conselhos são atualizados sem esperar por uma nova versão.
+</pt-PT>
