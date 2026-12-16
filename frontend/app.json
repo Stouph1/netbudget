@@ -2,7 +2,7 @@
   "expo": {
     "name": "NETbudget",
     "slug": "netbudget",
-    "version": "2.0.8",
+    "version": "2.0.9",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -22,7 +22,7 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
       },
-      "buildNumber": "44"
+      "buildNumber": "45"
     },
     "android": {
       "package": "com.stouph.netbudget",
@@ -47,7 +47,7 @@
         "com.google.android.gms.permission.AD_ID"
       ],
       "softwareKeyboardLayoutMode": "resize",
-      "versionCode": 44
+      "versionCode": 45
     },
     "web": {
       "bundler": "metro",
@@ -111,7 +111,9 @@
           "iosAppId": "ca-app-pub-8277496768662994~5734766612",
           "androidAppId": "ca-app-pub-8277496768662994~5543194923",
           "delayAppMeasurementInit": true,
-          "skAdNetworkItems": ["cstr6suwn9.skadnetwork"]
+          "skAdNetworkItems": [
+            "cstr6suwn9.skadnetwork"
+          ]
         }
       ]
     ],
