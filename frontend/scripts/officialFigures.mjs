@@ -23,6 +23,8 @@
 // vérificateur les classe à part au lieu de signaler un faux écart chaque
 // semaine — sinon l'alerte devient du bruit et on finit par l'ignorer.
 
+import { readFileSync } from "node:fs";
+
 export const BMAF_PATH =
   "prestations_sociales.prestations_familiales.bmaf.bmaf";
 
@@ -30,6 +32,7 @@ export const TRACKED_FIGURES = [
   {
     cardId: "hand-aah",
     label: "AAH — montant mensuel maximal",
+    figureId: "aah",
     path: "prestations_sociales.prestations_etat_de_sante.invalidite.aah.montant",
     kind: "eur",
     expected: 1041.59,
@@ -37,6 +40,7 @@ export const TRACKED_FIGURES = [
   {
     cardId: "hand-mva",
     label: "Majoration pour la vie autonome",
+    figureId: "mva",
     path: "prestations_sociales.prestations_etat_de_sante.invalidite.caah.majoration_vie_autonome",
     kind: "eur",
     expected: 104.77,
@@ -44,6 +48,7 @@ export const TRACKED_FIGURES = [
   {
     cardId: "hand-aeeh",
     label: "AEEH — allocation de base",
+    figureId: "aeeh-base",
     path: "prestations_sociales.prestations_familiales.education_presence_parentale.aeeh.base",
     kind: "bmaf",
     expected: 153.01,
@@ -51,6 +56,7 @@ export const TRACKED_FIGURES = [
   {
     cardId: "hand-aeeh",
     label: "AEEH — complément catégorie 6",
+    figureId: "aeeh-c6",
     path: "prestations_sociales.prestations_familiales.education_presence_parentale.aeeh.complement_allocation.categorie_6",
     // Tranché le 2026-08-09 : le complément est un % FIXE de la BMAF. Le ratio
     // d'OpenFisca (avril 2025) et le nôtre (avril 2026) sont identiques à
@@ -65,6 +71,7 @@ export const TRACKED_FIGURES = [
   {
     cardId: "hand-ajpp",
     label: "AJPP — allocation journalière (personne seule)",
+    figureId: "ajpp",
     path: "prestations_sociales.prestations_familiales.education_presence_parentale.ajpp.montant.personne_seule",
     // Tranché le 2026-08-09 : le coefficient d'OpenFisca (0,1263) date de
     // JUIN 2006 et donnerait 60,39 € — l'AJPP a été réformée depuis. Notre
@@ -109,6 +116,16 @@ export const TRACKED_FIGURES = [
     expected: 478.16,
   },
 ];
+
+// Les montants suivis par la table de l'app (src/lib/figures.json) n'ont
+// qu'une source : la table. `expected` ci-dessus sert de repli lisible, la
+// valeur comparée à OpenFisca est celle que l'app affiche vraiment.
+const table = JSON.parse(
+  readFileSync(new URL("../src/lib/figures.json", import.meta.url), "utf8"),
+).figures;
+for (const figure of TRACKED_FIGURES) {
+  if (figure.figureId && table[figure.figureId]) figure.expected = table[figure.figureId].value;
+}
 
 // Tolérance : un écart de moins d'un centime vient d'un arrondi, pas d'une
 // revalorisation.

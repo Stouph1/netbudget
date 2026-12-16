@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "figures": {
+    "aah": { "label": "AAH, montant mensuel maximal", "inText": 1041.59, "value": 1041.59, "asOf": "2026-04", "cards": ["hand-aah", "hand-retraite"] },
+    "mva": { "label": "Majoration pour la vie autonome", "inText": 104.77, "value": 104.77, "asOf": "2026-04", "cards": ["hand-mva"] },
+    "aeeh-base": { "label": "AEEH, allocation de base", "inText": 153.01, "value": 153.01, "asOf": "2026-04", "cards": ["hand-aeeh"] },
+    "aeeh-c6": { "label": "AEEH, complément de catégorie 6", "inText": 1298.44, "value": 1298.44, "asOf": "2026-04", "cards": ["hand-aeeh"] },
+    "ajpp": { "label": "AJPP, allocation journalière pour une personne seule", "inText": 66.64, "value": 66.64, "asOf": "2026-04", "cards": ["hand-aidant", "hand-ajpp"] }
+  }
+}

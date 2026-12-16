@@ -12,6 +12,7 @@ import { useNotificationRouting } from "../src/hooks/useNotificationRouting";
 import { usePersonalNotifications } from "../src/hooks/usePersonalNotifications";
 import { useVault } from "../src/hooks/useVault";
 import { useEffect } from "react";
+import { loadFigures } from "../src/lib/figuresLive";
 import { loadInflation } from "../src/lib/inflationLive";
 import { recordReviewVisit } from "../src/lib/reviewPrompt";
 
@@ -31,6 +32,7 @@ function AppEffects() {
   // aucun écran n'attend son résultat.
   useEffect(() => {
     void loadInflation();
+    void loadFigures();
     void recordReviewVisit();
   }, []);
 

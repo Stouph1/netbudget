@@ -1,3 +1,5 @@
+import { applyFigures } from "../lib/figures";
+
 // Types du moteur de conseils Premium (Advice Engine).
 //
 // Design principle : arbre de règles DÉTERMINISTE (pas d'IA runtime).
@@ -316,7 +318,10 @@ export function resolveAdviceText(
   if (!valueOrKey.startsWith(ADVICE_KEY_PREFIX)) return valueOrKey;
   const translated = t(valueOrKey);
   // `t()` renvoie la clé quand elle est absente des 8 catalogues.
-  return translated === valueOrKey ? fallback ?? valueOrKey : translated;
+  if (translated === valueOrKey) return fallback ?? valueOrKey;
+  // "adv.<carte>.<champ>" : les montants revalorisés depuis la rédaction sont
+  // corrigés ici, pour toutes les langues (voir lib/figures.ts).
+  return applyFigures(translated, valueOrKey.split(".")[1] ?? "");
 }
 
 // body / action / figures peuvent être STATIQUES (string / array) ou DYNAMIQUES
