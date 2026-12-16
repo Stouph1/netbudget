@@ -2,7 +2,7 @@
   "expo": {
     "name": "NETbudget",
     "slug": "netbudget",
-    "version": "1.6.4",
+    "version": "2.0.8",
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -13,7 +13,7 @@
     },
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "frontend",
+    "scheme": "netbudget",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
@@ -21,7 +21,8 @@
       "bundleIdentifier": "com.stouph.netbudget.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "buildNumber": "44"
     },
     "android": {
       "package": "com.stouph.netbudget",
@@ -29,11 +30,28 @@
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#0F1E3D"
       },
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "allowBackup": false,
+      "permissions": [
+        "VIBRATE",
+        "POST_NOTIFICATIONS",
+        "com.android.vending.BILLING"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_MEDIA_VIDEO",
+        "com.google.android.gms.permission.AD_ID"
+      ],
+      "softwareKeyboardLayoutMode": "resize",
+      "versionCode": 44
     },
     "web": {
       "bundler": "metro",
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -54,7 +72,48 @@
           "color": "#10B981"
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.893376246005-450v4v673qfv7qeoid0lf4o6q3qainoo"
+        }
+      ],
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "extraPods": [
+              {
+                "name": "GoogleUtilities",
+                "modular_headers": true
+              },
+              {
+                "name": "RecaptchaInterop",
+                "modular_headers": true
+              }
+            ]
+          },
+          "android": {
+            "extraProguardRules": "-keep class com.google.android.gms.internal.consent_sdk.** { *; }",
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true
+          }
+        }
+      ],
+      "expo-localization",
+      "./plugins/withAdsKotlinMetadata",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "iosAppId": "ca-app-pub-8277496768662994~5734766612",
+          "androidAppId": "ca-app-pub-8277496768662994~5543194923",
+          "delayAppMeasurementInit": true,
+          "skAdNetworkItems": ["cstr6suwn9.skadnetwork"]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -73,6 +73,9 @@ android-sdk/
 .env
 .env.*
 *.env
+# le template (placeholders uniquement) reste versionné
+!.env.example
+!*/.env.example
 credentials.json
 *.key
 .credentials
@@ -84,6 +87,9 @@ credentials.json
 .agents/
 skills-lock.json
 
+# Third-party reference material (not for redistribution)
+BUDGET GOLD*.xlsx
+
 # Marketing project local artifacts
 marketing/**/.piper-models/
 marketing/**/.test-music
@@ -92,9 +98,26 @@ marketing/**/work-*/
 marketing/**/narration-raw.wav
 marketing/**/*-OLD*
 
-# Third-party reference material (not for redistribution)
-BUDGET GOLD*.xlsx
-
 # Local working notes
-docs/
+# On exclut le CONTENU de docs/ et non le dossier lui-meme : git ne redescend
+# jamais dans un repertoire exclu, donc une exception a l'interieur serait
+# ignoree en silence.
+docs/*
+# Exception : les documents remis aux testeurs vivent avec le projet.
+!docs/testeurs/
 design-system/
+
+# Cles de signature Apple et Google. Un .p8 ne se telecharge QU'UNE FOIS et
+# permet de lire les transactions du compte : il n'a rien a faire dans un
+# depot, meme prive.
+*.p8
+*.mobileprovision
+*.keystore
+*.jks
+play-service-account*.json
+AuthKey_*.p8
+SubscriptionKey_*.p8
+
+# Sorties de travail video (rendus intermediaires, essais /brag)
+brag-output-*/
+marketing/**/renders/

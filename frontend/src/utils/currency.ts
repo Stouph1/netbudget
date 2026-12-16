@@ -1,5 +1,10 @@
 // Système de devise multi-pays.
 // Inclut les principales devises du monde + CFA (XOF / XAF) pour l'Afrique.
+//
+// Décembre 2026 : ajout des devises des pays où l'app est réellement installée
+// (Angola, Pérou, Colombie, Polynésie française et Nouvelle-Calédonie,
+// Argentine, Mexique…). Sans sa devise, quelqu'un tient son budget avec le
+// symbole d'une autre : les montants sont justes, l'écran ne l'est pas.
 
 export type CurrencyCode =
   | "EUR"
@@ -16,7 +21,22 @@ export type CurrencyCode =
   | "TND"
   | "XOF"
   | "XAF"
-  | "AUD";
+  | "AUD"
+  | "XPF"
+  | "AOA"
+  | "PEN"
+  | "COP"
+  | "ARS"
+  | "MXN"
+  | "CLP"
+  | "BRL"
+  | "MZN"
+  | "CDF"
+  | "MGA"
+  | "GNF"
+  | "PKR"
+  | "NGN"
+  | "EGP";
 
 export type Currency = {
   code: CurrencyCode;
@@ -50,6 +70,21 @@ export const CURRENCIES: Currency[] = [
   { code: "TND", symbol: "DT", name: "Dinar tunisien", position: "after", thousands: " ", decimal: ",", decimals: 2, flag: "🇹🇳" },
   { code: "XOF", symbol: "F CFA", name: "Franc CFA (UEMOA)", position: "after", thousands: " ", decimal: ",", decimals: 0, flag: "🇸🇳" },
   { code: "XAF", symbol: "F CFA", name: "Franc CFA (CEMAC)", position: "after", thousands: " ", decimal: ",", decimals: 0, flag: "🇨🇲" },
+  { code: "XPF", symbol: "F CFP", name: "Franc Pacifique", position: "after", thousands: " ", decimal: ",", decimals: 0, flag: "🇵🇫" },
+  { code: "CDF", symbol: "FC", name: "Franc congolais", position: "after", thousands: " ", decimal: ",", decimals: 0, flag: "🇨🇩" },
+  { code: "GNF", symbol: "FG", name: "Franc guinéen", position: "after", thousands: " ", decimal: ",", decimals: 0, flag: "🇬🇳" },
+  { code: "MGA", symbol: "Ar", name: "Ariary malgache", position: "after", thousands: " ", decimal: ",", decimals: 0, flag: "🇲🇬" },
+  { code: "EGP", symbol: "E£", name: "Livre égyptienne", position: "before", thousands: ",", decimal: ".", decimals: 2, flag: "🇪🇬" },
+  { code: "NGN", symbol: "₦", name: "Naira nigérian", position: "before", thousands: ",", decimal: ".", decimals: 2, flag: "🇳🇬" },
+  { code: "AOA", symbol: "Kz", name: "Kwanza angolais", position: "after", thousands: " ", decimal: ",", decimals: 2, flag: "🇦🇴" },
+  { code: "MZN", symbol: "MT", name: "Metical mozambicain", position: "after", thousands: " ", decimal: ",", decimals: 2, flag: "🇲🇿" },
+  { code: "BRL", symbol: "R$", name: "Real brésilien", position: "before", thousands: ".", decimal: ",", decimals: 2, flag: "🇧🇷" },
+  { code: "MXN", symbol: "$", name: "Peso mexicain", position: "before", thousands: ",", decimal: ".", decimals: 2, flag: "🇲🇽" },
+  { code: "COP", symbol: "$", name: "Peso colombien", position: "before", thousands: ".", decimal: ",", decimals: 0, flag: "🇨🇴" },
+  { code: "PEN", symbol: "S/", name: "Sol péruvien", position: "before", thousands: ",", decimal: ".", decimals: 2, flag: "🇵🇪" },
+  { code: "ARS", symbol: "$", name: "Peso argentin", position: "before", thousands: ".", decimal: ",", decimals: 2, flag: "🇦🇷" },
+  { code: "CLP", symbol: "$", name: "Peso chilien", position: "before", thousands: ".", decimal: ",", decimals: 0, flag: "🇨🇱" },
+  { code: "PKR", symbol: "Rs", name: "Roupie pakistanaise", position: "before", thousands: ",", decimal: ".", decimals: 0, flag: "🇵🇰" },
 ];
 
 export const DEFAULT_CURRENCY: CurrencyCode = "EUR";

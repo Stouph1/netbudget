@@ -1,0 +1,13 @@
+video/renders/
+video/.hyperframes/
+video-reels/
+*/node_modules/
+tools/.rec.pid
+tools/.metro.log
+gta/video/renders/
+gta/video/.hyperframes/
+gta/video-reels/
+gta/variantes/
+video-en/renders/
+video-en/.hyperframes/
+video-en-reels/

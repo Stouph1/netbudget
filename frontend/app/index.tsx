@@ -1,26 +1,20 @@
+import { useBudgetTheme } from "./_budget/useBudgetTheme";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
   Text,
-  StyleSheet,
-  ScrollView,
-  TextInput,
   TouchableOpacity,
-  Modal,
-  FlatList,
-  SectionList,
   KeyboardAvoidingView,
   Platform,
   Dimensions,
-  Pressable,
-  Alert,
   Keyboard,
-  Linking,
-  Switch,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  Modal,
+  AppState,
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   runOnJS,
@@ -30,45 +24,93 @@ import Animated, {
 } from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Feather, Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
-import * as StoreReview from "expo-store-review";
+import { askForReviewAfterHappyMoment } from "../src/lib/reviewPrompt";
 import * as Application from "expo-application";
-import { checkForUpdate, dismissUpdate, type UpdateInfo } from "../src/utils/appUpdate";
+import { checkForUpdate, type UpdateInfo } from "../src/utils/appUpdate";
+import { remainingParts } from "../src/utils/loanSchedule";
+import LoanScheduleModal from "../src/components/LoanScheduleModal";
+import PremiumHomePanel from "../src/components/PremiumHomePanel";
+import EventsPanel, { eventNeedsAttention } from "../src/components/EventsPanel";
+import { useSession } from "../src/contexts/SessionContext";
+import { deleteAccount } from "../src/lib/auth";
+import { DeleteAccountSheet } from "../src/components/DeleteAccountSheet";
+import { sendDepartureFeedback, type DepartureReason } from "../src/lib/departure";
+import { notify } from "../src/utils/notify";
+import BirthdayCelebration from "../src/components/BirthdayCelebration";
+import { TierUnlock } from "../src/components/TierUnlock";
+import { useTierUnlock } from "../src/hooks/useTierUnlock";
+import { useIsTester } from "../src/hooks/useIsTester";
+import { useTesterConsent } from "../src/hooks/useTesterConsent";
+import { TesterConsent } from "../src/components/TesterConsent";
+import { limitsFor, type Tier } from "../src/lib/entitlements";
+import { loadTier, refreshTier } from "../src/lib/tier";
+import {
+  onTierOverrideChange,
+  setTierOverride,
+  tierOverride,
+} from "../src/lib/tierOverride";
+import { useTourRunner } from "../src/hooks/useTourRunner";
+import { useWhatsNew } from "../src/hooks/useWhatsNew";
+import { WhatsNewSheet } from "../src/components/WhatsNewSheet";
+import { TourOverlay } from "../src/components/tour/TourOverlay";
+import { useTour, useTourTarget } from "../src/components/tour/TourContext";
+import { usePaywall } from "../src/hooks/usePaywall";
+import { PaywallSheet } from "../src/components/PaywallSheet";
+import {
+  buildBirthdayCards,
+  buildChildBirthdayCards,
+  buildPetBirthdayCards,
+  type BirthdayCard,
+} from "../src/constants/ageFacts";
+import {
+  computeAge,
+  isBirthdayToday,
+  scheduleBirthdayNotification,
+} from "../src/utils/birthday";
+import { useActiveScope } from "../src/hooks/useActiveScope";
+import { useCurrency } from "../src/contexts/CurrencyContext";
+import { useLang } from "../src/contexts/LangContext";
+import {
+  computeBudgetSplit,
+  deriveMatchingProfile,
+} from "../src/lib/adviceEngine";
+import {
+  addSavedAdvice,
+  loadCelebrations,
+  loadAdviceProfile,
+  loadEvents,
+} from "../src/lib/premiumStore";
+import { loadProfileDetails, updateGiving } from "../src/lib/profile";
+import type { UserProfile } from "../src/types/advice";
 import {
   ensureMonthlyRemindersScheduled,
   getMonthlyEnabled,
   pickMonthlyVariants,
+  requestPermissionOnce,
   setMonthlyReminderEnabled,
   setupNotificationHandler,
 } from "../src/utils/notifications";
-import DonutChart, { DonutSegment } from "../src/components/DonutChart";
-import MonthlyBreakdown, { MonthRow } from "../src/components/MonthlyBreakdown";
-import { CITIES, City, COUNTRIES, INDEX_SOURCES, citiesByCountry, getCountry } from "../src/constants/cities";
-import {
-  computeLoanMonthlyPayment,
-  normalizeText,
-  levenshtein,
-  parseNumber,
-} from "../src/utils/finance";
+import { NotificationPrimer } from "../src/components/NotificationPrimer";
+import { requestPrime } from "../src/utils/notificationPrimer";
+import * as Notifications from "expo-notifications";
+import { CITIES, City } from "../src/constants/cities";
+import { parseNumber } from "../src/utils/finance";
 import {
   CurrencyCode,
-  CURRENCIES,
   DEFAULT_CURRENCY,
   formatCurrency,
   getCurrency,
 } from "../src/utils/currency";
-import { buildAdvice, AdviceItem, interpolate } from "../src/utils/advice";
+import { interpolate } from "../src/utils/advice";
 import {
   getRates,
   convert,
   isFresh,
-  RatesPayload,
 } from "../src/utils/exchangeRates";
 import {
   Lang,
-  LANGUAGES,
   DEFAULT_LANG,
   t as tr,
 } from "../src/i18n/translations";
@@ -76,149 +118,94 @@ import { generatePdfHtml, PdfData } from "../src/utils/pdf";
 import {
   IncomeSource,
   IncomeType,
-  IncomeFrequency,
   ProStatus,
-  STATUS_LABEL,
   STATUS_DEFAULT_CHARGES,
-  TYPE_LABEL,
-  TYPE_ICON,
   TYPE_DEFAULT_CHARGES,
-  TYPE_HINT,
-  averageMonthlyNet,
-  annualGross,
-  monthlyNetSeries,
   defaultIncomeSource,
+  monthlyNetForSource,
 } from "../src/utils/income";
-import { loadState, saveState } from "../src/utils/storage";
+import { loadState, saveState, releaseUserBudgetToDevice } from "../src/utils/storage";
 
-const MONTH_KEYS_LONG = [
-  "month.long.0", "month.long.1", "month.long.2", "month.long.3",
-  "month.long.4", "month.long.5", "month.long.6", "month.long.7",
-  "month.long.8", "month.long.9", "month.long.10", "month.long.11",
-];
-const MONTH_KEYS_SHORT = [
-  "month.short.0", "month.short.1", "month.short.2", "month.short.3",
-  "month.short.4", "month.short.5", "month.short.6", "month.short.7",
-  "month.short.8", "month.short.9", "month.short.10", "month.short.11",
-];
-
-type LoanMode = "computed" | "direct";
-
-type Loan = {
-  id: string;
-  name: string;
-  mode?: LoanMode; // undefined = "computed" (rétrocompat v1.2.x)
-  principal: string;
-  ratePercent: string;
-  years: string;
-  directMonthly?: string;
-};
-
-function loanMonthlyPayment(l: Loan): number {
-  if (l.mode === "direct") return parseNumber(l.directMonthly || "0");
-  return computeLoanMonthlyPayment(
-    parseNumber(l.principal),
-    parseNumber(l.ratePercent),
-    parseNumber(l.years)
-  );
-}
-
-type ExpenseFamily = "besoins" | "loisirs" | "epargne";
-
-type ExpenseItem = {
-  id: string;
-  family: ExpenseFamily;
-  label: string;
-  labelKey?: string; // si present, sert de cle i18n pour traduire le label par defaut
-  icon: keyof typeof Feather.glyphMap;
-  color: string;
-  amount: string;
-};
-
-const FAMILY_META: Record<
+import {
+  DEFAULT_ITEMS,
+  FAMILY_PALETTE,
+  TAB_ORDER,
+  TEXT_2,
+  MONTH_KEYS_SHORT,
+} from "./_budget/constants";
+import type {
+  ConfirmState,
   ExpenseFamily,
-  { label: string; sub: string; color: string; icon: keyof typeof Feather.glyphMap }
-> = {
-  besoins: { label: "Besoins", sub: "indispensable au quotidien", color: "#3B82F6", icon: "shield" },
-  loisirs: { label: "Loisirs", sub: "plaisirs, sorties, vacances", color: "#A855F7", icon: "music" },
-  epargne: { label: "Épargne / Investissement", sub: "ce que tu mets de côté", color: "#F59E0B", icon: "trending-up" },
-};
+  ExpenseItem,
+  Loan,
+  Tab,
+} from "./_budget/types";
+import {
+  backfillItemLabels,
+  backfillEmojis,
+  mergeRentIntoItems,
+  pruneUntouchedDefaults,
+  rentOf,
+  convertOne,
+  isoToMonthInput,
+  loanMonthlyPayment,
+  loanTermYears,
+  displayItemLabel,
+} from "./_budget/helpers";
+import { SCREEN_H, styles } from "./_budget/styles";
+import SettingsScreen from "./_budget/SettingsScreen";
+import ConverterScreen from "./_budget/ConverterScreen";
+import TabBar from "./_budget/TabBar";
+import AdBanner from "../src/components/AdBanner";
+import { preloadExportAd, showExportAd } from "../src/lib/ads";
+import BudgetScreen from "./_budget/BudgetScreen";
+import { useConverter } from "./_budget/useConverter";
+import { useBudgetPersistence } from "./_budget/useBudgetPersistence";
+import { useBudgetTotals } from "./_budget/useBudgetTotals";
+import {
+  filterCitiesInCountry,
+  filterCountries,
+  resolveProfileCity,
+  suggestCitiesGlobally,
+} from "./_budget/citySearch";
+import CurrencySheetModal from "./_budget/modals/CurrencySheetModal";
+import LanguageSheetModal from "./_budget/modals/LanguageSheetModal";
+import CityPickerModal from "./_budget/modals/CityPickerModal";
+import CityInfoModal from "./_budget/modals/CityInfoModal";
+import RatioInfoModal from "./_budget/modals/RatioInfoModal";
+import IncomeModal from "./_budget/modals/IncomeModal";
+import MonthEditorModal from "./_budget/modals/MonthEditorModal";
+import AddItemModal from "./_budget/modals/AddItemModal";
+import PeriodModal from "./_budget/modals/PeriodModal";
+import EmojiPicker from "./_budget/modals/EmojiPicker";
+import { suggestEmoji } from "../src/lib/expenseEmoji";
+import { compareSpending } from "../src/lib/spendingCompare";
+import { normalizeMonths, amountForMonth, periodLabel } from "./_budget/expensePeriod";
+import LoanModal from "./_budget/modals/LoanModal";
+import ConfirmModal from "./_budget/modals/ConfirmModal";
+import UpdateModal from "./_budget/modals/UpdateModal";
+import { useKeyboardLift } from "../src/hooks/useSheetBottom";
 
-const FAMILY_ORDER: ExpenseFamily[] = ["besoins", "loisirs", "epargne"];
-
-const DEFAULT_ITEMS: ExpenseItem[] = [
-  { id: "alimentation", family: "besoins", label: "Alimentation", labelKey: "expense.alimentation", icon: "shopping-cart", color: "#10B981", amount: "0" },
-  { id: "transport", family: "besoins", label: "Transport", labelKey: "expense.transport", icon: "navigation", color: "#F59E0B", amount: "0" },
-  { id: "sante", family: "besoins", label: "Santé / Mutuelle", labelKey: "expense.sante", icon: "heart", color: "#06B6D4", amount: "0" },
-  { id: "energie", family: "besoins", label: "Énergie", labelKey: "expense.energie", icon: "zap", color: "#F97316", amount: "0" },
-  { id: "eau", family: "besoins", label: "Eau", labelKey: "expense.eau", icon: "droplet", color: "#38BDF8", amount: "0" },
-  { id: "abonnements", family: "besoins", label: "Abonnements (essentiels)", labelKey: "expense.abonnements", icon: "wifi", color: "#EC4899", amount: "0" },
-  { id: "sorties", family: "loisirs", label: "Sorties / Restos", labelKey: "expense.sorties", icon: "coffee", color: "#A855F7", amount: "0" },
-  { id: "vacances", family: "loisirs", label: "Vacances", labelKey: "expense.vacances", icon: "sun", color: "#C084FC", amount: "0" },
-  { id: "streaming", family: "loisirs", label: "Streaming / Hobbies", labelKey: "expense.streaming", icon: "play", color: "#D946EF", amount: "0" },
-  { id: "livret", family: "epargne", label: "Livret A / LDDS", labelKey: "expense.livret", icon: "save", color: "#F59E0B", amount: "0" },
-  { id: "pea", family: "epargne", label: "PEA", labelKey: "expense.pea", icon: "bar-chart-2", color: "#FBBF24", amount: "0" },
-  { id: "cto", family: "epargne", label: "CTO", labelKey: "expense.cto", icon: "trending-up", color: "#FDE047", amount: "0" },
-  { id: "av", family: "epargne", label: "Assurance vie", labelKey: "expense.av", icon: "file-text", color: "#FCD34D", amount: "0" },
-];
-
-// Renvoie le label affiche pour un item : prefere la traduction si labelKey existe,
-// sauf si l'utilisateur a renomme l'item (label != labelKey FR par defaut).
-function displayItemLabel(item: ExpenseItem, tt: (key: string) => string): string {
-  if (item.labelKey) return tt(item.labelKey);
-  return item.label;
-}
-
-const FAMILY_PALETTE: Record<ExpenseFamily, string[]> = {
-  besoins: ["#10B981", "#06B6D4", "#3B82F6", "#F97316", "#EC4899"],
-  loisirs: ["#A855F7", "#C084FC", "#D946EF", "#8B5CF6", "#E879F9"],
-  epargne: ["#F59E0B", "#FBBF24", "#FCD34D", "#FDE047", "#EAB308"],
-};
-
-const SCREEN_H = Dimensions.get("window").height;
-
-const GOLD = "#4ADE80";
-const BG = "#0A0F1A";
-const SURFACE = "#141826";
-const SURFACE_2 = "#1C2130";
-const BORDER = "#2A3142";
-const TEXT = "#FFFFFF";
-const TEXT_2 = "#A1A1AA";
-const TEXT_3 = "#71717A";
-const DANGER = "#EF4444";
-const SUCCESS = "#10B981";
-const COLOR_LOYER = "#3B82F6";
-const COLOR_PRETS = "#EF4444";
-
-type ConfirmState = {
-  open: boolean;
-  title: string;
-  message: string;
-  danger?: boolean;
-  confirmLabel?: string;
-  onConfirm?: () => void;
-};
 
 export default function Index() {
+  const { styles } = useBudgetTheme();
   // Insets pour éviter que les modales remontent sous la barre de statut iOS
   // quand le clavier s'ouvre (cf. KeyboardAvoidingView dans chaque modal).
   const insets = useSafeAreaInsets();
 
   // Revenus
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const kbLift = useKeyboardLift();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   useEffect(() => {
     const showSub = Keyboard.addListener(
       Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
       (e) => {
-        setKeyboardVisible(true);
         setKeyboardHeight(e?.endCoordinates?.height ?? 0);
       }
     );
     const hideSub = Keyboard.addListener(
       Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
       () => {
-        setKeyboardVisible(false);
         setKeyboardHeight(0);
       }
     );
@@ -240,26 +227,75 @@ export default function Index() {
   const [hydrated, setHydrated] = useState(false);
 
   // Devise
-  const [currency, setCurrency] = useState<CurrencyCode>(DEFAULT_CURRENCY);
+  // Devise partagée avec tous les écrans (contexte) : un changement dans les
+  // Réglages se propage aux Projets, aux objectifs et au profil.
+  const { currency, setCurrency } = useCurrency();
   const [currencyPickerOpen, setCurrencyPickerOpen] = useState(false);
   const fmt = (v: number) => formatCurrency(v, currency);
 
   // Langue
-  const [lang, setLang] = useState<Lang>(DEFAULT_LANG);
+  // Langue partagée avec tous les écrans (contexte) : un changement dans les
+  // Réglages se propage au Coach, aux Projets et à l'inscription.
+  const { lang, setLang, tp } = useLang();
   const [langPickerOpen, setLangPickerOpen] = useState(false);
   const t = (k: string) => tr(k, lang);
+  // Traducteurs passés aux modules de DONNÉES (moteur de conseils, cartes
+  // d'anniversaire) : ils ne portent que des clés i18n, jamais de texte.
+  const adviceI18n = useMemo(
+    () => ({
+      t: (k: string) => tr(k, lang),
+      tp: (k: string, params: Record<string, string | number>) =>
+        interpolate(tr(k, lang), params),
+    }),
+    [lang],
+  );
 
-  // Navigation par onglet (bottom tabs).
-  // Les 3 onglets sont rendus en rangée horizontale ; on translate le container
-  // pour suivre le doigt en temps réel (style Instagram/Twitter), puis on snap
-  // au plus proche au relâchement.
-  type Tab = "settings" | "budget" | "converter";
-  const TAB_ORDER: Tab[] = ["settings", "budget", "converter"];
+  // Durée restante d'un prêt, composée dans la langue de l'app (l'utilitaire
+  // ne renvoie que les nombres — la phrase dépend de la langue).
+  const humanRemaining = useCallback(
+    (p: Parameters<typeof remainingParts>[0]): string => {
+      const { finished, years, months } = remainingParts(p);
+      if (finished) return t("schedule.finished");
+      const mLabel =
+        months === 1
+          ? t("schedule.rem.months.one")
+          : interpolate(t("schedule.rem.months"), { m: months });
+      if (years === 0) return mLabel;
+      const yLabel =
+        years === 1
+          ? t("schedule.rem.years.one")
+          : interpolate(t("schedule.rem.years.many"), { y: years });
+      return months === 0
+        ? yLabel
+        : interpolate(t("schedule.rem.combo"), { years: yLabel, months: mLabel });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [lang],
+  );
+
+  // Navigation par onglet (bottom tabs) — cf. TAB_ORDER dans _budget/constants.
   const [tab, setTab] = useState<Tab>("budget");
 
+  // Retour depuis les écrans Premium (icône maison) : ils naviguent vers "/"
+  // avec ?tab=premium pour rouvrir l'app sur l'onglet Profil AVEC la tab bar.
+  // Appliqué UNE fois par valeur reçue : le paramètre pouvait être relu
+  // après que la visite guidée avait ouvert l'onglet Budget, et ramener
+  // l'écran sur le Profil pendant que la visite y désignait un bouton.
+  const { tab: tabParam } = useLocalSearchParams<{ tab?: string }>();
+  const lastTabParam = useRef<string | null>(null);
+  useEffect(() => {
+    if (!tabParam || lastTabParam.current === tabParam) return;
+    lastTabParam.current = tabParam;
+    if ((TAB_ORDER as string[]).includes(tabParam)) {
+      setTab(tabParam as Tab);
+    }
+    router.setParams({ tab: "" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabParam]);
+
   const screenW = Dimensions.get("window").width;
-  const tabIndexSV = useSharedValue(1); // 1 = budget par défaut
-  const swipeX = useSharedValue(-screenW);
+  const tabIndexSV = useSharedValue(0); // 0 = budget, premier écran
+  const swipeX = useSharedValue(0);
 
   const setTabFromIndex = useCallback((idx: number) => {
     setTab(TAB_ORDER[idx]);
@@ -307,104 +343,33 @@ export default function Index() {
     transform: [{ translateX: swipeX.value }],
   }));
 
-  // Convertisseur de devise
-  const [convFrom, setConvFrom] = useState<CurrencyCode>("EUR");
-  const [convTo, setConvTo] = useState<CurrencyCode>("USD");
-  const [convAmount, setConvAmount] = useState<string>("100");
-  const [rates, setRates] = useState<RatesPayload | null>(null);
-  const [ratesLoading, setRatesLoading] = useState(false);
-  const [convPickerFor, setConvPickerFor] = useState<"from" | "to" | null>(null);
-
-  type ConvHistoryItem = {
-    id: string;
-    from: CurrencyCode;
-    to: CurrencyCode;
-    amount: number;
-    result: number;
-    timestamp: number;
-  };
-  const [convHistory, setConvHistory] = useState<ConvHistoryItem[]>([]);
-
-  function swapConv() {
-    const f = convFrom;
-    const tCode = convTo;
-    setConvFrom(tCode);
-    setConvTo(f);
-  }
-
-  function pushHistory(amount: number, result: number) {
-    if (amount <= 0 || result <= 0) return;
-    setConvHistory((prev) => {
-      // Évite les doublons immédiats
-      if (
-        prev[0] &&
-        prev[0].from === convFrom &&
-        prev[0].to === convTo &&
-        prev[0].amount === amount
-      )
-        return prev;
-      return [
-        {
-          id: `${Date.now()}`,
-          from: convFrom,
-          to: convTo,
-          amount,
-          result,
-          timestamp: Date.now(),
-        },
-        ...prev,
-      ].slice(0, 15);
-    });
-  }
-
-  function restoreHistory(h: ConvHistoryItem) {
-    setConvFrom(h.from);
-    setConvTo(h.to);
-    setConvAmount(String(h.amount));
-  }
-
-  async function refreshRates(force = false) {
-    setRatesLoading(true);
-    const r = await getRates(force);
-    if (r) setRates(r);
-    setRatesLoading(false);
-  }
-
-  useEffect(() => {
-    refreshRates(false);
-  }, []);
-
-  // Enregistre automatiquement dans l'historique 1,5 s après que l'utilisateur ait fini de taper
-  useEffect(() => {
-    if (tab !== "converter") return;
-    const amt = parseNumber(convAmount);
-    const res = convert(amt, convFrom, convTo, rates);
-    if (amt <= 0 || res <= 0) return;
-    const timeoutId = setTimeout(() => pushHistory(amt, res), 1500);
-    return () => clearTimeout(timeoutId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [convAmount, convFrom, convTo, rates, tab]);
-
-  const convResult = useMemo(
-    () => convert(parseNumber(convAmount), convFrom, convTo, rates),
-    [convAmount, convFrom, convTo, rates]
-  );
-
-  function formatRelativeAgo(ts: number): string {
-    const diffMin = Math.round((Date.now() - ts) / 60000);
-    if (diffMin < 1) return "à l'instant";
-    if (diffMin < 60) return `il y a ${diffMin} min`;
-    const diffH = Math.round(diffMin / 60);
-    if (diffH < 24) return `il y a ${diffH} h`;
-    const diffD = Math.round(diffH / 24);
-    return `il y a ${diffD} j`;
-  }
+  // Convertisseur de devise (tranche autonome — cf. _budget/useConverter)
+  const {
+    convFrom,
+    setConvFrom,
+    convTo,
+    setConvTo,
+    convAmount,
+    setConvAmount,
+    rates,
+    ratesLoading,
+    convPickerFor,
+    setConvPickerFor,
+    convHistory,
+    setConvHistory,
+    convResult,
+    swapConv,
+    restoreHistory,
+    refreshRates,
+  } = useConverter(tab);
 
   // Sources de revenu (v2 multi-sources)
   const [incomes, setIncomes] = useState<IncomeSource[]>([defaultIncomeSource()]);
 
   // Modal d'édition d'une source de revenu
   const [incomeModalOpen, setIncomeModalOpen] = useState(false);
+  // Mois ouvert dans l'éditeur « revenus de ce mois » ; null = fermé.
+  const [monthEditor, setMonthEditor] = useState<number | null>(null);
   const [editingIncome, setEditingIncome] = useState<IncomeSource | null>(null);
   const [incomeForm, setIncomeForm] = useState<IncomeSource>(defaultIncomeSource());
 
@@ -447,7 +412,7 @@ export default function Index() {
       if (effective !== next) {
         // L'utilisateur a refusé la permission système → on remet à OFF et on l'informe.
         setMonthlyReminder(false);
-        Alert.alert(
+        notify(
           t("settings.notifications.title"),
           t("settings.notifications.denied"),
         );
@@ -456,34 +421,311 @@ export default function Index() {
     [t],
   );
 
-  // Prompt de note App Store : se déclenche une seule fois, quand l'utilisateur
-  // scrolle jusqu'en bas de l'onglet Budget après avoir rempli quelques données.
-  const RATE_KEY = "netbudget:ratePromptShown";
-  const ratePromptShownRef = useRef(false);
+  // Profil Premium (advice engine) — pour personnaliser le ratio budgétaire
+  // (50/30/20 par défaut) dans l'en-tête du tab Budget. Null si free tier.
+  // Suit le scope actif : le mix du workspace "couple" peut différer du perso.
+  const { user: premiumUser } = useSession();
+  const {
+    workspaceId: activeWorkspaceId,
+    workspaceKind: activeWorkspaceKind,
+    scopeLabel, scopeLabelIsKey,
+  } = useActiveScope();
+  // Le scope perso renvoie une CLÉ i18n, un espace nommé renvoie son nom.
+  const resolvedScopeLabel = scopeLabelIsKey ? t(scopeLabel) : scopeLabel;
+  const [premiumProfile, setPremiumProfile] = useState<UserProfile | null>(null);
+  // Prénom du profil, pour ne pas faire ressaisir au testeur ce qu'on sait
+  // déjà. Il reste modifiable : c'est son nom complet qu'on lui demande.
+  const [premiumProfileName, setPremiumProfileName] = useState<string | null>(null);
+  // Situation professionnelle du profil : décide si la ligne ACRE a un sens.
+  const [profileOccupation, setProfileOccupation] = useState<string | null>(null);
+  // Palier forcé pour les tests. Lu au montage : le réglage survit à un
+  // redémarrage, sinon on le repose à chaque essai.
+  const [forcedTier, setForcedTier] = useState<Tier | null>(null);
   useEffect(() => {
-    (async () => {
-      try {
-        const v = await AsyncStorage.getItem(RATE_KEY);
-        ratePromptShownRef.current = v === "1";
-      } catch {}
-    })();
+    return onTierOverrideChange(() => setForcedTier(tierOverride()));
   }, []);
-  const maybePromptRate = useCallback(async () => {
-    if (ratePromptShownRef.current) return;
+  // Ville libre saisie dans le profil (« Rouen »), à faire correspondre au
+  // référentiel de villes pour l'indice de coût de la vie.
+  const [profileCity, setProfileCity] = useState<string | null>(null);
+  // Points rouges de la tab bar : un signal par onglet (événement en retard /
+  // J-7 sous-financé sur Événements, fête d'anniversaire prête sur Profil).
+  const [tabBadges, setTabBadges] = useState<Partial<Record<Tab, boolean>>>({});
+  // Anniversaire : cartes de célébration (une fois par an, le jour J)
+  const [bdayCards, setBdayCards] = useState<BirthdayCard[] | null>(null);
+  const [bdayOpen, setBdayOpen] = useState(false);
+  const tierUnlock = useTierUnlock();
+  const isTester = useIsTester();
+  // L'approbation du contrat passe AVANT tout le reste : avant la fête, avant
+  // les nouveautés, avant la visite. Un testeur qui commence à utiliser l'app
+  // avant d'avoir approuvé, c'est un test mené sans accord.
+  const consent = useTesterConsent({ isTester });
+  // Ordre de priorité entre les trois plein-écrans possibles au lancement :
+  // la fête d'abord (elle répond à « mon paiement a-t-il marché ? »), les
+  // nouveautés ensuite, la visite guidée en dernier.
+  const whatsNew = useWhatsNew({
+    blocked: consent.needed || tierUnlock.visible || bdayOpen,
+  });
+  // La visite attend que la fête de déverrouillage soit passée : deux
+  // plein-écrans empilés, c'est quelqu'un qui ferme les deux sans lire.
+  // La visite guidée a besoin de savoir quel onglet est RÉELLEMENT affiché :
+  // elle attend d'y être avant de mesurer sa cible, au lieu de parier sur un
+  // délai. Sans ça, le projecteur se posait au bon endroit du mauvais écran.
+  const { setActiveTab } = useTour();
+  const paywall = usePaywall();
+  // LE palier affiché par cet écran. Il suit `usePaywall`, qui écoute les
+  // changements de palier : avant, on lisait `testerTier`, chargé une seule
+  // fois avec le profil. Une abonnée Solo revenait de l'achat sur Budget et
+  // voyait encore « 2 repères de plus avec une formule » jusqu'au relancement.
+  const tier: Tier = forcedTier ?? paywall.tier;
+  // Publicité : formule gratuite seulement, sur les quatre onglets, et jamais
+  // avant que le serveur ait dit le palier (un abonné ne doit pas voir passer
+  // une bannière au démarrage).
+  const showsAds = tier === "free" && !paywall.loading;
+  const adsOn = showsAds;
+  useEffect(() => {
+    if (showsAds) preloadExportAd();
+  }, [showsAds]);
+  const [adHeight, setAdHeight] = useState(0);
+  // Au retour au premier plan, on redemande le palier au serveur. Si le webhook
+  // a mis plus longtemps que l'écran d'activation, la formule s'ouvre dès que
+  // l'abonné revient dans l'app, sans avoir à la fermer.
+  useEffect(() => {
+    if (!premiumUser?.id) return;
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active") void refreshTier(undefined, 1).catch(() => {});
+    });
+    return () => sub.remove();
+  }, [premiumUser?.id]);
+  const tourSettings = useTourTarget("home:settings");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Un écran ouvert depuis les Réglages ferme d'abord la modale ; au retour,
+  // on la rouvre pour que la flèche ramène bien aux Réglages, pas au Profil.
+  const reopenSettingsOnFocus = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (reopenSettingsOnFocus.current) {
+        reopenSettingsOnFocus.current = false;
+        setSettingsOpen(true);
+      }
+    }, []),
+  );
+  useEffect(() => {
+    setActiveTab(tab);
+  }, [tab, setActiveTab]);
+
+  const tour = useTourRunner({
+    blocked: consent.needed || tierUnlock.visible || bdayOpen || whatsNew.visible,
+    // La visite ouvre elle-même l'onglet dont elle parle.
+    onNavigate: (next) => {
+      if ((TAB_ORDER as string[]).includes(next)) setTab(next as Tab);
+    },
+  });
+  // Source du dépôt pour la fête en cours : "birthday" | "child:Nom" | "pet:Nom"
+  const [bdaySource, setBdaySource] = useState("birthday");
+  // Dons & cadeaux : part des revenus réservée (dons, dîme, zakat, soutien
+  // familial). 0 = inactif. Avec un compte, la valeur vient du profil ; sans
+  // compte, du stockage local. Modifiable depuis les Réglages dans les deux cas.
+  const [tithePercent, setTithePercent] = useState(0);
+  const setGiving = useCallback(
+    async (enabled: boolean, percent: number) => {
+      const pct = enabled ? Math.min(100, Math.max(0, percent)) : 0;
+      setTithePercent(pct); // optimiste : le budget se recalcule tout de suite
+      if (premiumUser?.id) {
+        const r = await updateGiving(premiumUser.id, enabled, enabled ? percent : 0);
+        if (!r.ok) notify(t("signup.giving.title"), r.error ?? t("signup.giving.pctError"));
+      }
+      // Toujours en local aussi : l'app doit retrouver le réglage hors ligne,
+      // et un utilisateur sans compte n'a que ça.
+      const stored = await loadState();
+      await saveState({ ...(stored ?? {}), titheEnabled: enabled, tithePercent: percent });
+    },
+    [premiumUser?.id, t],
+  );
+  useEffect(() => {
+    if (!premiumUser?.id) {
+      setTabBadges((b) => ({ ...b, events: false }));
+      return;
+    }
+    let cancelled = false;
+    loadEvents(premiumUser.id, activeWorkspaceId).then((evs) => {
+      if (cancelled) return;
+      setTabBadges((b) => ({ ...b, events: evs.some((e) => eventNeedsAttention(e)) }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [premiumUser?.id, activeWorkspaceId, tab]);
+
+  useEffect(() => {
+    setTabBadges((b) => ({ ...b, premium: bdayOpen }));
+  }, [bdayOpen]);
+
+  const reloadPremiumProfile = useCallback(async () => {
+    if (!premiumUser?.id) {
+      setPremiumProfile(null);
+      setTithePercent(0);
+      return;
+    }
+    const [p, details] = await Promise.all([
+      loadAdviceProfile(premiumUser.id, activeWorkspaceId),
+      loadProfileDetails(premiumUser.id),
+    ]);
+    // Même dérivation que l'écran Conseils : en scope couple la situation
+    // familiale est déduite du workspace, en scope association le profil
+    // perso est neutralisé (mix 50/30/20 par défaut).
+    setPremiumProfile(deriveMatchingProfile(p, activeWorkspaceKind));
+    setTithePercent(details.tithe_enabled ? details.tithe_percent : 0);
+    setProfileOccupation(p.occupation ?? details.occupation_status ?? null);
+    // La ville saisie dans le profil est la donnée la PLUS précise sur « où je
+    // vis » : elle bat la région pour choisir l'indice de coût de la vie.
+    setProfileCity(details.city ?? null);
+
+    // Anniversaires : le sien + ceux des enfants/animaux suivis.
+    // Une célébration par personne et par an ; la sienne est prioritaire.
+    //
+    // RÉSERVÉ À LA FORMULE FAMILLE. C'est la seule fonctionnalité de l'app qui
+    // suive plusieurs personnes d'un même foyer, avec leurs dates et leurs
+    // âges : elle appartient à la formule qui décrit un foyer.
+    //
+    // On coupe AUSSI la notification programmée, pas seulement l'écran : une
+    // fête qui ne s'ouvre pas mais dont on reçoit l'annonce la veille est un
+    // rappel de ce qu'on n'a pas.
+    const tier = await loadTier();
+    setPremiumProfileName(details.first_name ?? null);
+    const birthdaysOpen = limitsFor(tier).birthdays;
+    const year = new Date().getFullYear();
+    let opened = false;
+    if (birthdaysOpen && details.birthdate) {
+      scheduleBirthdayNotification(details.birthdate, details.first_name, t);
+      if (isBirthdayToday(details.birthdate)) {
+        const yearKey = `netbudget:bday:${year}`;
+        const seen = await AsyncStorage.getItem(yearKey).catch(() => null);
+        if (!seen) {
+          await AsyncStorage.setItem(yearKey, "1").catch(() => {});
+          const a = computeAge(new Date(details.birthdate));
+          // Toujours le profil PERSO frais : le pays/la région choisis dans
+          // le Coach doivent piloter les cartes, jamais le scope actif.
+          const perso = await loadAdviceProfile(premiumUser!.id, null);
+          setBdaySource("birthday");
+          setBdayCards(buildBirthdayCards(a, details.first_name, perso, adviceI18n));
+          setBdayOpen(true);
+          opened = true;
+        }
+      }
+    }
+    if (birthdaysOpen && !opened && premiumUser?.id) {
+      const celebs = await loadCelebrations(premiumUser.id).catch(() => []);
+      for (const c of celebs) {
+        if (!isBirthdayToday(c.birthdate)) continue;
+        const key = `netbudget:bday:${c.id}:${year}`;
+        const seen = await AsyncStorage.getItem(key).catch(() => null);
+        if (seen) continue;
+        await AsyncStorage.setItem(key, "1").catch(() => {});
+        if (c.kind === "child") {
+          const a = computeAge(new Date(c.birthdate));
+          const perso = await loadAdviceProfile(premiumUser.id, null);
+          setBdaySource(`child:${c.name}`);
+          setBdayCards(buildChildBirthdayCards(a, c.name, perso, adviceI18n));
+        } else {
+          setBdaySource(`pet:${c.name}`);
+          const perso = await loadAdviceProfile(premiumUser.id, null);
+          setBdayCards(buildPetBirthdayCards(c.name, c.species ?? "other", adviceI18n, perso, computeAge(new Date(c.birthdate))));
+        }
+        setBdayOpen(true);
+        break; // une fête à la fois
+      }
+    }
+  }, [premiumUser?.id, activeWorkspaceId, activeWorkspaceKind, adviceI18n]);
+  /**
+   * Rejoue une fête d'anniversaire, pour la phase de test.
+   *
+   * Elle ne se déclenche autrement qu'un seul jour par an et par personne :
+   * sans ce raccourci, un testeur ne pourrait tout simplement pas la voir, et
+   * on découvrirait ses défauts en production, un 14 mars, chez un client.
+   *
+   * On utilise les VRAIES données quand elles existent — le prénom du profil,
+   * la date de l'enfant — et un jeu de secours sinon. Une fête de test remplie
+   * de « Prénom » ne dirait rien du rendu réel.
+   */
+  const replayBirthday = useCallback(
+    async (kind: "self" | "child" | "pet") => {
+      if (!premiumUser?.id) return;
+      const perso = await loadAdviceProfile(premiumUser.id, null);
+      const details = await loadProfileDetails(premiumUser.id).catch(() => null);
+      const celebs = await loadCelebrations(premiumUser.id).catch(() => []);
+
+      if (kind === "self") {
+        const age = details?.birthdate ? computeAge(new Date(details.birthdate)) : 30;
+        setBdaySource("birthday");
+        setBdayCards(buildBirthdayCards(age, details?.first_name ?? "", perso, adviceI18n));
+      } else if (kind === "child") {
+        const child = celebs.find((c) => c.kind === "child");
+        const age = child ? computeAge(new Date(child.birthdate)) : 8;
+        setBdaySource(`child:${child?.name ?? ""}`);
+        setBdayCards(buildChildBirthdayCards(age, child?.name ?? "", perso, adviceI18n));
+      } else {
+        const pet = celebs.find((c) => c.kind !== "child");
+        setBdaySource(`pet:${pet?.name ?? ""}`);
+        setBdayCards(buildPetBirthdayCards(pet?.name ?? "", pet?.species ?? "other", adviceI18n, perso, pet ? computeAge(new Date(pet.birthdate)) : undefined));
+      }
+      setBdayOpen(true);
+    },
+    [premiumUser?.id, adviceI18n],
+  );
+
+  useEffect(() => {
+    reloadPremiumProfile();
+  }, [reloadPremiumProfile]);
+  // Recharge à chaque switch vers le tab Budget (au cas où le profil ait été
+  // modifié dans l'écran Conseils personnalisés Premium).
+  useEffect(() => {
+    if (tab === "budget") {
+      reloadPremiumProfile();
+    }
+  }, [tab, reloadPremiumProfile]);
+  // Un palier qui change (achat, changement de formule, expiration) ouvre ou
+  // ferme les anniversaires du foyer : on recharge sans attendre un relancement.
+  const firstTier = useRef(true);
+  useEffect(() => {
+    if (firstTier.current) { firstTier.current = false; return; }
+    reloadPremiumProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paywall.tier]);
+
+  const budgetRatio = useMemo(() => {
+    // Dès qu'UN signal du profil est connu (âge, famille, logement, pays,
+    // handicap…), on personnalise. Exiger age ET family faisait retomber la
+    // majorité des utilisateurs sur un ratio générique alors qu'ils avaient
+    // rempli leur profil — d'où l'impression de conseils qui ne les
+    // connaissent pas.
+    const hasSignal =
+      premiumProfile &&
+      (premiumProfile.age ||
+        premiumProfile.family ||
+        premiumProfile.housing ||
+        premiumProfile.children?.length ||
+        premiumProfile.monthlySavingsCapacity ||
+        premiumProfile.disabilitySelf ||
+        premiumProfile.disabilityChild);
+    if (hasSignal) {
+      const s = computeBudgetSplit(premiumProfile);
+      return { ...s, personalized: true };
+    }
+    return { besoins: 50, envies: 30, epargne: 20, personalized: false };
+  }, [premiumProfile]);
+
+  // Demande de note : bas de l'onglet Budget atteint avec un budget rempli.
+  // La règle (usage répété, espacement, plafond annuel) vit dans reviewPrompt.
+  const rateTriedRef = useRef(false);
+  const maybePromptRate = useCallback(() => {
+    if (rateTriedRef.current) return;
     const hasData =
       incomes.some((s) => parseNumber(s.amount) > 0) ||
       parseNumber(rent) > 0 ||
       expenseItems.some((e) => parseNumber(e.amount) > 0);
     if (!hasData) return;
-    try {
-      const ok = await StoreReview.isAvailableAsync();
-      if (!ok) return;
-      ratePromptShownRef.current = true;
-      await AsyncStorage.setItem(RATE_KEY, "1");
-      await StoreReview.requestReview();
-    } catch {
-      // silencieux : le prompt est non-essentiel
-    }
+    rateTriedRef.current = true; // une tentative par session, pas par scroll
+    void askForReviewAfterHappyMoment();
   }, [incomes, rent, expenseItems]);
   const onBudgetScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -497,6 +739,13 @@ export default function Index() {
 
   // Modal d'ajout d'une catégorie custom
   const [addItemFamily, setAddItemFamily] = useState<ExpenseFamily | null>(null);
+  const [newItemMonths, setNewItemMonths] = useState<number[] | undefined>(undefined);
+  const [periodItem, setPeriodItem] = useState<ExpenseItem | null>(null);
+  // Emoji du nouveau poste : deviné depuis le nom tant que la personne n'en a
+  // pas choisi un elle-même.
+  const [newItemEmoji, setNewItemEmoji] = useState<string | null>(null);
+  const [newItemEmojiPicked, setNewItemEmojiPicked] = useState(false);
+  const [emojiFor, setEmojiFor] = useState<ExpenseItem | null>(null);
   const [newItemLabel, setNewItemLabel] = useState<string>("");
   const [newItemAmount, setNewItemAmount] = useState<string>("0");
 
@@ -505,6 +754,26 @@ export default function Index() {
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [citySearch, setCitySearch] = useState("");
   const [cityInfoOpen, setCityInfoOpen] = useState(false);
+
+  // Localisation : le PROFIL est la source de vérité dès qu'un compte existe
+  // (règle de résolution ville → région → pays dans _budget/citySearch).
+  const profileCityResolved = useMemo(
+    () =>
+      resolveProfileCity(
+        !!premiumUser?.id,
+        profileCity,
+        premiumProfile?.region,
+        premiumProfile?.country,
+      ),
+    [premiumUser?.id, profileCity, premiumProfile?.region, premiumProfile?.country],
+  );
+
+  useEffect(() => {
+    if (profileCityResolved && profileCityResolved.id !== city.id) {
+      setCity(profileCityResolved);
+    }
+  }, [profileCityResolved, city.id]);
+
   // Picker à 2 étapes : "country" puis "city"
   const [pickerStep, setPickerStep] = useState<"country" | "city">("country");
   const [pickerCountry, setPickerCountry] = useState<string | null>(null);
@@ -512,6 +781,10 @@ export default function Index() {
 
   // Prêts
   const [loans, setLoans] = useState<Loan[]>([]);
+  // Texte brut du champ « début du prêt » (MM/AAAA en cours de frappe)
+  const [loanStartText, setLoanStartText] = useState("");
+  // Prêt dont on consulte l'échéancier détaillé
+  const [scheduleLoan, setScheduleLoan] = useState<Loan | null>(null);
   const [loanModalOpen, setLoanModalOpen] = useState(false);
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [form, setForm] = useState<Loan>({
@@ -528,6 +801,11 @@ export default function Index() {
     (async () => {
       const stored = await loadState();
       if (stored) {
+        // Sans compte, c'est la seule source des dons. Avec compte, le profil
+        // écrasera cette valeur quand il aura répondu.
+        if (stored.titheEnabled && typeof stored.tithePercent === "number") {
+          setTithePercent(stored.tithePercent);
+        }
         if (Array.isArray(stored.incomes) && stored.incomes.length > 0) {
           setIncomes(stored.incomes as IncomeSource[]);
         } else if (stored.baseAnnual || stored.variableAnnual) {
@@ -560,179 +838,141 @@ export default function Index() {
           }
           setIncomes(migrated);
         }
-        if (stored.rent !== undefined) setRent(stored.rent as string);
-        if (Array.isArray(stored.expenseItems) && stored.expenseItems.length > 0) {
-          // Backfill labelKey pour les items par defaut sauvegardes avant l'i18n des labels
-          const items = (stored.expenseItems as ExpenseItem[]).map((it) => {
-            if (it.labelKey) return it;
-            const def = DEFAULT_ITEMS.find((d) => d.id === it.id);
-            if (def && def.labelKey && it.label === def.label) {
-              return { ...it, labelKey: def.labelKey };
-            }
-            return it;
-          });
-          setExpenseItems(items);
+        // Ancien champ « loyer » : versé dans le poste Loyer (voir helpers).
+        {
+          const migrated = mergeRentIntoItems(
+            Array.isArray(stored.expenseItems) && stored.expenseItems.length > 0
+              ? pruneUntouchedDefaults(backfillEmojis(backfillItemLabels(stored.expenseItems as ExpenseItem[])))
+              : DEFAULT_ITEMS.map((it) => ({ ...it })),
+            typeof stored.rent === "string" ? stored.rent : "0",
+          );
+          setRent(migrated.rent);
+          setExpenseItems(migrated.items);
         }
         if (Array.isArray(stored.loans)) setLoans(stored.loans as Loan[]);
         if (stored.cityId) {
           const found = CITIES.find((c) => c.id === stored.cityId);
           if (found) setCity(found);
         }
-        if (stored.currency) {
-          setCurrency(stored.currency as CurrencyCode);
-        }
-        if (stored.lang) {
-          setLang(stored.lang as Lang);
-        }
+        // Langue et devise sont restaurées par leurs contextes respectifs
+        // (montés à la racine) — pas ici, sinon deux sources de vérité.
       }
       setHydrated(true);
     })();
   }, []);
 
-  // ---- Calculs revenus (multi-sources) ----
-  const netSeries = useMemo(() => monthlyNetSeries(incomes), [incomes]);
-  const netMensuel = useMemo(() => averageMonthlyNet(incomes), [incomes]);
-  const totalBrutAnnuel = useMemo(() => annualGross(incomes), [incomes]);
-  const netAnnuel = netMensuel * 12;
-  const brutMensuel = totalBrutAnnuel / 12;
+  // ---- Dérivations chiffrées du budget (cf. _budget/useBudgetTotals) ----
+  const {
+    netMensuel,
+    netMoyen,
+    totalBrutAnnuel,
+    monthlyTithe,
+    brutMensuel,
+    rentNum,
+    loansMonthly,
+    itemsByFamily,
+    familyTotals,
+    totalExpenses,
+    monthlyExpenses,
+    remaining,
+    remainingColor,
+    advice,
+    segments,
+    months,
+    annualIncome,
+    annualExpenses,
+    annualRemaining,
+    currentMonthIndex,
+  } = useBudgetTotals({
+    incomes,
+    tithePercent,
+    rent,
+    loans,
+    expenseItems,
+    budgetRatio,
+    t,
+    lang,
+  });
 
-  const rentNum = parseNumber(rent);
+  // Repères : ta structure de dépenses face aux moyennes nationales. Calculé
+  // sur la consommation du mois (tout sauf l'épargne), comme les statistiques.
+  const benchmark = useMemo(() => {
+    const consumption = loansMonthly + familyTotals.besoins + familyTotals.loisirs;
+    const month = new Date().getMonth();
+    const items = expenseItems
+      .filter((it) => it.family !== "epargne")
+      .map((it) => ({ emoji: it.emoji, amount: amountForMonth(it, month, parseNumber) }));
+    return compareSpending(city.countryCode, items, loansMonthly, consumption);
+  }, [expenseItems, loansMonthly, familyTotals.besoins, familyTotals.loisirs, city.countryCode]);
 
-  const loansMonthly = useMemo(
-    () => loans.reduce((s, l) => s + loanMonthlyPayment(l), 0),
-    [loans]
-  );
-
-  const itemsByFamily = useMemo<Record<ExpenseFamily, ExpenseItem[]>>(
-    () => ({
-      besoins: expenseItems.filter((it: ExpenseItem) => it.family === "besoins"),
-      loisirs: expenseItems.filter((it: ExpenseItem) => it.family === "loisirs"),
-      epargne: expenseItems.filter((it: ExpenseItem) => it.family === "epargne"),
-    }),
-    [expenseItems]
-  );
-
-  const sumAmounts = (items: ExpenseItem[]): number =>
-    items.reduce((s: number, it: ExpenseItem) => s + parseNumber(it.amount), 0);
-
-  const familyTotals: Record<ExpenseFamily, number> = {
-    besoins: sumAmounts(itemsByFamily.besoins),
-    loisirs: sumAmounts(itemsByFamily.loisirs),
-    epargne: sumAmounts(itemsByFamily.epargne),
-  };
-
-  const totalExpenses = familyTotals.besoins + familyTotals.loisirs + familyTotals.epargne;
-
-  const monthlyExpenses = rentNum + loansMonthly + totalExpenses;
-  const remaining = netMensuel - monthlyExpenses;
-  const remainingColor = remaining >= 0 ? GOLD : DANGER;
-
-  const advice: AdviceItem[] = useMemo(
-    () =>
-      buildAdvice({
-        netMensuel,
-        rent: rentNum,
-        loansMonthly,
-        besoinsExtra: familyTotals.besoins,
-        loisirs: familyTotals.loisirs,
-        epargne: familyTotals.epargne,
-        remaining,
-      }),
-    [netMensuel, rentNum, loansMonthly, familyTotals, remaining]
-  );
-
-  // Donut
-  const segments: DonutSegment[] = useMemo(() => {
-    const segs: DonutSegment[] = [];
-    if (rentNum > 0) segs.push({ label: t("donut.rent"), value: rentNum, color: COLOR_LOYER });
-    if (loansMonthly > 0) segs.push({ label: t("donut.loans"), value: loansMonthly, color: COLOR_PRETS });
-    for (const it of expenseItems) {
-      const v = parseNumber(it.amount);
-      if (v > 0) segs.push({ label: displayItemLabel(it, t), value: v, color: it.color });
+  // Panneau testeur : une notification dans dix secondes, avec le vrai texte
+  // du pouls hebdomadaire. C'est le seul moyen de vérifier sur un appareil que
+  // la chaîne complète marche — permission, canal Android, son, tap.
+  const sendTestNotification = useCallback(async () => {
+    const granted = await requestPermissionOnce();
+    if (!granted) {
+      notify(t("settings.notifications.title"), t("settings.notifications.denied"));
+      return;
     }
-    segs.push({ label: t("donut.remaining"), value: remaining > 0 ? remaining : 0, color: GOLD });
-    return segs;
-  }, [rentNum, loansMonthly, expenseItems, remaining, lang]);
+    try {
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: tp("notif.budget.pulse.title", { amount: formatCurrency(Math.round(annualRemaining / 12), currency) }),
+          body: t("notif.budget.pulse.body"),
+          sound: "default",
+          data: { route: "/", category: "budget", notifKey: "test" },
+          ...(Platform.OS === "android" ? { channelId: "personal" } : {}),
+        },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 10 },
+      });
+      notify("Notification de test", "Elle arrive dans 10 secondes. Mets l'app en arrière-plan pour la voir.");
+    } catch (e) {
+      notify("Notification de test", String((e as Error)?.message ?? e));
+    }
+  }, [t, tp, annualRemaining, currency]);
 
-  // Projection mensuelle : utilise directement la série de nets calculée par income.ts
-  const months: MonthRow[] = useMemo(
-    () =>
-      netSeries.map((income, i) => ({
-        index: i,
-        name: t(MONTH_KEYS_LONG[i]),
-        shortName: t(MONTH_KEYS_SHORT[i]),
-        income,
-        expenses: monthlyExpenses,
-        remaining: income - monthlyExpenses,
-      })),
-    [netSeries, monthlyExpenses, lang]
+
+  const filteredCountries = useMemo(() => filterCountries(citySearch), [citySearch]);
+  const globalCitySuggestions = useMemo(
+    () => suggestCitiesGlobally(citySearch),
+    [citySearch],
   );
-  const annualIncome = months.reduce((s, m) => s + m.income, 0);
-  const annualExpenses = monthlyExpenses * 12;
-  const annualRemaining = annualIncome - annualExpenses;
-  const currentMonthIndex = new Date().getMonth();
+  const filteredCities = useMemo(
+    () => filterCitiesInCountry(citySearch, pickerCountry),
+    [citySearch, pickerCountry],
+  );
 
-  const filteredCountries = useMemo(() => {
-    const q = normalizeText(citySearch);
-    if (!q) return COUNTRIES;
-    return COUNTRIES.filter((c) => normalizeText(c.name).includes(q));
-  }, [citySearch]);
-
-  // Suggestions GLOBALES de villes affichées sur l'étape "pays" :
-  // si le user tape "argenteuil" sans avoir sélectionné un pays, on lui montre
-  // quand même les villes correspondantes (avec fuzzy match en bonus).
-  const globalCitySuggestions = useMemo(() => {
-    const q = normalizeText(citySearch);
-    if (q.length < 2) return [] as City[];
-    // 1) Substring match exact sur nom OU région
-    const exact = CITIES.filter((c) =>
-      normalizeText(`${c.name} ${c.region}`).includes(q),
-    );
-    if (exact.length > 0) return exact.slice(0, 12);
-    // 2) Sinon : fuzzy Levenshtein sur le nom seul, tolérance proportionnelle.
-    const tolerance = Math.max(1, Math.floor(q.length / 4));
-    const scored = CITIES.map((c) => ({
-      c,
-      d: levenshtein(normalizeText(c.name), q),
-    })).filter((x) => x.d <= tolerance);
-    scored.sort((a, b) => a.d - b.d);
-    return scored.slice(0, 8).map((x) => x.c);
-  }, [citySearch]);
-
-  const filteredCities = useMemo(() => {
-    if (!pickerCountry) return [];
-    const list = citiesByCountry(pickerCountry);
-    const q = normalizeText(citySearch);
-    if (!q) return list;
-    // 1) Substring match exact (comportement original)
-    const exact = list.filter((c) => {
-      const haystack = normalizeText(`${c.name} ${c.region}`);
-      return haystack.includes(q);
-    });
-    if (exact.length > 0) return exact;
-    // 2) Aucun match exact dans ce pays → on suggère via Levenshtein.
-    const tolerance = Math.max(1, Math.floor(q.length / 4));
-    return list
-      .map((c) => ({ c, d: levenshtein(normalizeText(c.name), q) }))
-      .filter((x) => x.d <= tolerance)
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 8)
-      .map((x) => x.c);
-  }, [citySearch, pickerCountry]);
-
-  // ----- Persistance : sauvegarde à chaque changement (après hydratation) -----
-  useEffect(() => {
-    if (!hydrated) return;
-    saveState({
-      incomes,
-      rent,
-      expenseItems,
-      loans,
-      cityId: city.id,
-      currency,
-      lang,
-    });
-  }, [hydrated, incomes, rent, expenseItems, loans, city, currency, lang]);
+  // Persistance du budget : scope actif, sauvegarde, historique mensuel
+  // (cf. _budget/useBudgetPersistence — l'hydratation initiale reste ci-dessus).
+  const {
+    budgetScope,
+    budgetScopeTarget,
+    budgetSwitcherOpen,
+    setBudgetSwitcherOpen,
+    syncError: budgetSyncError,
+  } = useBudgetPersistence({
+    hydrated,
+    userId: premiumUser?.id,
+    activeWorkspaceId,
+    incomes,
+    setIncomes,
+    rent,
+    setRent,
+    expenseItems,
+    setExpenseItems,
+    loans,
+    setLoans,
+    city,
+    currency,
+    lang,
+    netMensuel,
+    monthlyExpenses,
+    remaining,
+    rentNum,
+    loansMonthly,
+    familyTotals,
+    t,
+  });
 
   function openAddLoan() {
     setEditingLoan(null);
@@ -745,13 +985,92 @@ export default function Index() {
       years: "0",
       directMonthly: "0",
     });
+    setLoanStartText("");
     setLoanModalOpen(true);
   }
   function openEditLoan(loan: Loan) {
     setEditingLoan(loan);
     setForm(loan);
+    setLoanStartText(isoToMonthInput(loan.startDate));
     setLoanModalOpen(true);
   }
+  // Changement de devise : on propose de CONVERTIR les montants existants.
+  // Sans ça, 12 000 € devenaient « 12 000 ¥ » — soit 70 € réels. Le symbole
+  // seul ne suffit pas, il faut convertir les valeurs.
+  const changeCurrency = useCallback(
+    async (next: CurrencyCode) => {
+      const prev = currency;
+      if (next === prev) return;
+
+      const hasAmounts =
+        parseNumber(rent) > 0 ||
+        incomes.some((i) => parseNumber(i.amount) > 0) ||
+        loans.length > 0 ||
+        expenseItems.some((e) => parseNumber(e.amount) > 0);
+
+      if (!hasAmounts) {
+        setCurrency(next);
+        return;
+      }
+
+      const rates = await getRates();
+      if (!rates) {
+        // Hors ligne : on change le symbole mais on prévient que les montants
+        // n'ont pas pu être convertis — mieux vaut le dire que laisser croire.
+        setCurrency(next);
+        notify(t("currency.offline.title"), t("currency.offline.msg"));
+        return;
+      }
+
+      const fromLabel = getCurrency(prev).code;
+      const toLabel = getCurrency(next).code;
+      const example = convert(1000, prev, next, rates);
+
+      setConfirm({
+        open: true,
+        title: t("currency.convert.title"),
+        message: interpolate(t("currency.convert.msg"), {
+          from: fromLabel,
+          to: toLabel,
+          example: formatCurrency(example, next),
+        }),
+        confirmLabel: t("currency.convert.yes"),
+        cancelLabel: t("currency.convert.no"),
+        onConfirm: () => {
+          const decimals = getCurrency(next).decimals;
+          setRent((r) => convertOne(r, prev, next, rates, decimals));
+          setIncomes((list) =>
+            list.map((i) => ({
+              ...i,
+              amount: convertOne(i.amount, prev, next, rates, decimals),
+            })),
+          );
+          setLoans((list) =>
+            list.map((l) => ({
+              ...l,
+              principal: convertOne(l.principal, prev, next, rates, decimals),
+              directMonthly: convertOne(l.directMonthly ?? "0", prev, next, rates, decimals),
+            })),
+          );
+          setExpenseItems((list) =>
+            list.map((e) => ({
+              ...e,
+              amount: convertOne(e.amount, prev, next, rates, decimals),
+            })),
+          );
+          setCurrency(next);
+          // Les données Premium (objectifs, événements) ne sont PAS réécrites :
+          // elles portent leur propre devise et sont converties à l'affichage,
+          // pour chaque membre. Convertir en base écraserait les montants vus
+          // par les autres membres d'un espace partagé.
+        },
+        onCancel: () => setCurrency(next),
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currency, rent, incomes, loans, expenseItems, lang],
+  );
+
   function saveLoan() {
     if (form.mode === "direct") {
       if (parseNumber(form.directMonthly || "0") <= 0) {
@@ -766,7 +1085,7 @@ export default function Index() {
       }
     } else {
       const principal = parseNumber(form.principal);
-      const years = parseNumber(form.years);
+      const years = loanTermYears(form);
       if (principal <= 0 || years <= 0) {
         setConfirm({
           open: true,
@@ -799,14 +1118,23 @@ export default function Index() {
     });
   }
   function openAddIncome() {
+    // Deux sources sans abonnement : la troisième ouvre les formules.
+    // On ne compte que les revenus RÉELS. La ligne vide créée au premier
+    // lancement (montant 0) comptait : le deuxième vrai revenu — le salaire du
+    // conjoint, une allocation — ouvrait déjà les formules.
+    const realIncomes = incomes.filter((i) => (parseFloat(String(i.amount).replace(",", ".")) || 0) > 0).length;
+    if (!paywall.require({ feature: "income", currentCount: realIncomes })) return;
     setEditingIncome(null);
     setIncomeForm({
       id: `inc-${Date.now()}`,
       label: "",
       type: "salaire",
       amount: "0",
-      frequency: "annual",
+      frequency: "monthly",
       chargesPercent: String(TYPE_DEFAULT_CHARGES["salaire"]),
+      // Net par défaut : c'est le chiffre que les gens ont sur leur fiche de
+      // paie et sur leur compte. Le brut reste à un geste.
+      amountKind: "net",
       proStatus: "non-cadre",
       timeMode: "plein",
     });
@@ -831,16 +1159,37 @@ export default function Index() {
       });
       return;
     }
+    // Un taux journalier sans nombre de jours donne un revenu de zéro, sans un
+    // mot : on demande les jours avant d'enregistrer.
+    if (incomeForm.frequency === "daily" && !((incomeForm.daysPerMonth ?? 0) > 0)) {
+      setConfirm({
+        open: true,
+        title: t("income.daysPerMonth"),
+        message: t("income.daysPerMonthHint"),
+        confirmLabel: t("btn.ok"),
+        onConfirm: () => {},
+      });
+      return;
+    }
     const final: IncomeSource = {
       ...incomeForm,
       label: incomeForm.label.trim() || t(`incomeType.${incomeForm.type}`),
     };
+    const firstReal = !incomes.some((i) => parseNumber(i.amount) > 0);
     if (editingIncome) {
       setIncomes((prev) => prev.map((s) => (s.id === editingIncome.id ? final : s)));
     } else {
-      setIncomes((prev) => [...prev, final]);
+      // La ligne vide du premier lancement (montant 0, sans nom) laisse la
+      // place au vrai revenu, au lieu de rester affichée à « 0 € ».
+      setIncomes((prev) => [
+        ...prev.filter((s) => !(parseNumber(s.amount) <= 0 && !s.label.trim())),
+        final,
+      ]);
     }
     setIncomeModalOpen(false);
+    // Premier vrai revenu : l'app vient de rendre service. C'est le moment de
+    // proposer les rappels — après la fermeture de la fenêtre, pas par-dessus.
+    if (firstReal) setTimeout(requestPrime, 1200);
   }
 
   function askDeleteIncome(id: string) {
@@ -859,6 +1208,10 @@ export default function Index() {
       ...f,
       type: t,
       chargesPercent: String(TYPE_DEFAULT_CHARGES[t]),
+      // Le TJM n'a de sens que pour un freelance ; l'impôt à la source, que
+      // pour un salaire. On ne garde pas un réglage que l'écran ne montre plus.
+      frequency: f.frequency === "daily" && t !== "freelance" ? "monthly" : f.frequency,
+      withholdingPercent: t === "salaire" ? f.withholdingPercent : undefined,
       ...(t === "salaire"
         ? { proStatus: f.proStatus ?? "non-cadre", timeMode: f.timeMode ?? "plein" }
         : { proStatus: undefined, timeMode: undefined }),
@@ -879,14 +1232,39 @@ export default function Index() {
     );
   }
 
-  function updateItemLabel(id: string, label: string) {
+  function updateItemMonths(id: string, months: number[] | undefined) {
     setExpenseItems((prev) =>
-      prev.map((it) => (it.id === id ? { ...it, label, labelKey: undefined } : it))
+      prev.map((it) => (it.id === id ? { ...it, activeMonths: normalizeMonths(months) } : it)),
     );
   }
 
+  function updateItemLabel(id: string, label: string) {
+    setExpenseItems((prev) =>
+      prev.map((it) => {
+        if (it.id !== id) return it;
+        // Renommer un poste devine son emoji tant qu'il n'a pas été choisi
+        // à la main (« essence » → ⛽). Un emoji posé par la personne reste.
+        const guessed = it.emojiPicked ? it.emoji : (suggestEmoji(label) ?? it.emoji);
+        return { ...it, label, labelKey: undefined, emoji: guessed };
+      }),
+    );
+  }
+
+  function updateItemEmoji(id: string, emoji: string) {
+    setExpenseItems((prev) => prev.map((it) => (it.id === id ? { ...it, emoji, emojiPicked: true } : it)));
+  }
+
   function deleteItem(id: string) {
-    setExpenseItems((prev) => prev.filter((it) => it.id !== id));
+    // Le « x » est petit et proche du montant : une suppression demande
+    // confirmation, comme pour un revenu ou un prêt.
+    setConfirm({
+      open: true,
+      title: t("confirm.deleteItem.title"),
+      message: t("confirm.deleteIncome.msg"),
+      danger: true,
+      confirmLabel: t("btn.delete"),
+      onConfirm: () => setExpenseItems((prev) => prev.filter((it) => it.id !== id)),
+    });
   }
 
   function openAddItem(family: ExpenseFamily) {
@@ -922,21 +1300,53 @@ export default function Index() {
         icon: "tag",
         color,
         amount: newItemAmount || "0",
+        activeMonths: normalizeMonths(newItemMonths),
+        emoji: newItemEmoji ?? suggestEmoji(label) ?? undefined,
+        emojiPicked: newItemEmojiPicked || undefined,
       },
     ]);
     setAddItemFamily(null);
     setNewItemLabel("");
     setNewItemAmount("0");
+    setNewItemMonths(undefined);
+    setNewItemEmoji(null);
+    setNewItemEmojiPicked(false);
   }
 
   function buildPdfData(): PdfData {
+    const shortMonth = (i: number) => t(MONTH_KEYS_SHORT[i]);
+    const currentMonth = new Date().getMonth();
+    const familyOf = (key: ExpenseFamily) => ({
+      key,
+      label: t(`family.${key}.label`),
+      total: familyTotals[key],
+      items: itemsByFamily[key].map((it) => ({
+        label: displayItemLabel(it, t),
+        amount: amountForMonth(it, currentMonth, parseNumber),
+        period: it.activeMonths ? periodLabel(it.activeMonths, shortMonth, t("period.all")) : undefined,
+      })),
+    });
     return {
+      date: new Date().toLocaleDateString(lang === "en" ? "en-GB" : lang, { day: "numeric", month: "long", year: "numeric" }),
+      scopeLabel: resolvedScopeLabel,
+      incomes: incomes.map((src) => ({
+        label: src.label,
+        net: monthlyNetForSource(src, currentMonth, tithePercent),
+      })),
+      families: (["besoins", "loisirs", "epargne"] as ExpenseFamily[]).map(familyOf),
+      months: months.map((m) => ({
+        name: m.name,
+        income: m.income,
+        expenses: m.expenses,
+        remaining: m.remaining,
+        current: m.index === currentMonth,
+      })),
       cityName: city.name,
       cityRegion: city.region,
       cityIndex: city.index,
       netMensuel,
       brutAnnuel: totalBrutAnnuel,
-      rent: rentNum,
+      rent: parseNumber(rent),
       loansMonthly,
       besoins: familyTotals.besoins,
       loisirs: familyTotals.loisirs,
@@ -959,15 +1369,22 @@ export default function Index() {
         dialogTitle,
       });
     } else {
-      Alert.alert(t("doc.ready.title"), interpolate(t("doc.ready.msg"), { uri }));
+      notify(t("doc.ready.title"), interpolate(t("doc.ready.msg"), { uri }));
     }
   }
 
   async function exportPdf() {
+    // Formule gratuite : une pub plein écran avant l'export. Si elle n'est pas
+    // prête, l'export part quand même.
+    if (showsAds) {
+      await showExportAd();
+      // iOS refuse d'ouvrir la feuille de partage pendant que la pub se referme.
+      if (Platform.OS === "ios") await new Promise((r) => setTimeout(r, 400));
+    }
     try {
-      await shareGeneratedPdf(generatePdfHtml(buildPdfData()), "Mon budget NETbudget");
+      await shareGeneratedPdf(generatePdfHtml(buildPdfData()), t("pdf.shareTitle"));
     } catch {
-      Alert.alert(t("err.pdf.title"), t("err.pdf.msg"));
+      notify(t("err.pdf.title"), t("err.pdf.msg"));
     }
   }
 
@@ -988,6 +1405,62 @@ export default function Index() {
     });
   }
 
+  // Suppression du COMPTE (cloud). D'abord la feuille (ce qui part, ce qui
+  // reste, un motif facultatif), puis UNE confirmation irréversible. Le budget
+  // local du téléphone n'est pas touché (free tier préservé).
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  function askDeleteAccount() {
+    setDeleteOpen(true);
+  }
+  function confirmDeleteAccount(feedback: { reason: DepartureReason | null; details: string }) {
+    setDeleteOpen(false);
+    setTimeout(() => {
+      setConfirm({
+        open: true,
+        title: t("account.delete.final.title"),
+        message: t("account.delete.final.body"),
+        danger: true,
+        confirmLabel: t("account.delete.final.cta"),
+        onConfirm: async () => {
+          // Le motif part AVANT la suppression : après, il n'y a plus de session.
+          await sendDepartureFeedback({ kind: "delete_account", ...feedback, lang });
+          // « Ton budget local reste sur ce téléphone » : il redevient celui
+          // du téléphone avant que le compte, et son emplacement, disparaissent.
+          if (premiumUser?.id) await releaseUserBudgetToDevice(premiumUser.id);
+          const res = await deleteAccount();
+          if (res.ok) {
+            notify(t("account.deleted.title"), t("account.deleted.body"));
+          } else {
+            notify(t("account.deleteFailed.title"), res.error ?? t("auth.error.unknown"));
+          }
+        },
+      });
+    }, 400);
+  }
+
+  // L'anniversaire se fête aussi depuis le panneau testeur des Réglages :
+  // même carte, rendue là où une modale iOS peut réellement s'afficher.
+  const renderBirthday = (visible: boolean) => (
+  <BirthdayCelebration
+    visible={visible}
+    cards={bdayCards ?? []}
+    onKeep={(c) => {
+      if (!premiumUser?.id) return;
+      addSavedAdvice(premiumUser.id, {
+        id: `bday-${new Date().getFullYear()}-${bdaySource}-${c.title}`,
+        emoji: c.emoji,
+        title: c.title,
+        body: c.body,
+        tone: c.tone,
+        sources: c.sources,
+        savedAt: new Date().toISOString(),
+        source: bdaySource,
+      });
+    }}
+    onClose={() => setBdayOpen(false)}
+  />
+  );
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
       <KeyboardAvoidingView
@@ -995,684 +1468,132 @@ export default function Index() {
         style={{ flex: 1 }}
       >
         <GestureDetector gesture={swipeGesture}>
-        <Animated.View style={[{ flex: 1, width: screenW * 3, flexDirection: "row" }, swipeAnimStyle]}>
+        <Animated.View style={[{ flex: 1, width: screenW * 4, flexDirection: "row" }, swipeAnimStyle]}>
+        {/* Écran Projets (onglet 2) */}
         <View style={{ width: screenW, position: "absolute", left: screenW, top: 0, bottom: 0 }}>
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          onScroll={onBudgetScroll}
-          scrollEventThrottle={400}
-        >
-          {/* Header */}
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.eyebrow}>
-                {t("tab.budget")} · {getCurrency(currency).flag} {getCurrency(currency).code}
-              </Text>
-              <Text style={styles.title}>NETbudget</Text>
-            </View>
-          </View>
+          <EventsPanel bottomExtra={adHeight} />
+        </View>
 
-          {/* Top : onboarding tant qu'il n'y a pas de données, résultats live ensuite */}
-          {netMensuel <= 0 ? (
-            <View style={styles.onboardingCard} testID="onboarding-card">
-              <View style={styles.onboardingHeader}>
-                <Feather name="compass" size={20} color={GOLD} />
-                <Text style={styles.onboardingTitle}>{t("onboarding.title")}</Text>
-              </View>
-              <Text style={styles.onboardingStep}>
-                <Text style={styles.onboardingNum}>1. </Text>
-                {t("onboarding.step1")}
-              </Text>
-              <Text style={styles.onboardingStep}>
-                <Text style={styles.onboardingNum}>2. </Text>
-                {t("onboarding.step2")}
-              </Text>
-              <Text style={styles.onboardingStep}>
-                <Text style={styles.onboardingNum}>3. </Text>
-                {t("onboarding.step3")}
-              </Text>
-              <Text style={styles.onboardingTip}>{t("onboarding.tip")}</Text>
-            </View>
-          ) : (
-            <View style={styles.topSummary} testID="top-summary">
-              <View style={styles.topSummaryRow}>
-                <View style={styles.topSummaryBlock}>
-                  <Text style={styles.topSummaryLabel}>{t("top.netMonthly")}</Text>
-                  <Text style={styles.topSummaryValue}>{fmt(netMensuel)}</Text>
-                </View>
-                <View style={styles.topSummaryDivider} />
-                <View style={styles.topSummaryBlock}>
-                  <Text style={styles.topSummaryLabel}>{t("top.expenses")}</Text>
-                  <Text style={[styles.topSummaryValue, { color: TEXT_2 }]}>
-                    {fmt(monthlyExpenses)}
-                  </Text>
-                </View>
-                <View style={styles.topSummaryDivider} />
-                <View style={styles.topSummaryBlock}>
-                  <Text style={styles.topSummaryLabel}>{t("top.remaining")}</Text>
-                  <Text style={[styles.topSummaryValue, { color: remainingColor }]} testID="top-reste-value">
-                    {fmt(remaining)}
-                  </Text>
-                </View>
-              </View>
-            </View>
-          )}
-
-          {/* Revenus — multi-sources */}
-          <Section
-            title={t("section.income.title")}
-            subtitle={t("section.income.subtitle")}
-            action={
-              <TouchableOpacity
-                onPress={openAddIncome}
-                style={styles.addBtn}
-                testID="add-income-button"
-                activeOpacity={0.85}
-              >
-                <Feather name="plus" size={16} color="#000" />
-                <Text style={styles.addBtnText}>{t("btn.add")}</Text>
-              </TouchableOpacity>
-            }
-          >
-            {incomes.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Feather name="briefcase" size={22} color={TEXT_3} />
-                <Text style={styles.emptyTitle}>{t("income.empty.title")}</Text>
-                <Text style={styles.emptyText}>{t("income.empty.text")}</Text>
-              </View>
-            ) : (
-              incomes.map((src) => {
-                const monthly = averageMonthlyNet([src]);
-                const freqLabel =
-                  src.frequency === "monthly"
-                    ? t("freq.monthly")
-                    : src.frequency === "annual"
-                      ? t("freq.annual")
-                      : interpolate(t("income.paidIn"), { month: t(MONTH_KEYS_SHORT[src.variableMonth ?? 0]) });
-                return (
-                  <TouchableOpacity
-                    key={src.id}
-                    style={styles.incomeRow}
-                    onPress={() => openEditIncome(src)}
-                    testID={`income-item-${src.id}`}
-                    activeOpacity={0.85}
-                  >
-                    <View style={styles.incomeIcon}>
-                      <Feather
-                        name={TYPE_ICON[src.type] as keyof typeof Feather.glyphMap}
-                        size={18}
-                        color={GOLD}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.incomeLabel}>{src.label || t(`incomeType.${src.type}`)}</Text>
-                      <Text style={styles.incomeMeta}>
-                        {t(`incomeType.${src.type}`)} · {freqLabel} · {parseNumber(src.chargesPercent)} %
-                      </Text>
-                    </View>
-                    <View style={{ alignItems: "flex-end" }}>
-                      <Text style={styles.incomeNet}>{fmt(monthly)}</Text>
-                      <Text style={styles.incomeMetaSmall}>{t("income.netPerMonth")}</Text>
-                    </View>
-                    <TouchableOpacity
-                      onPress={() => askDeleteIncome(src.id)}
-                      style={styles.trashBtn}
-                      testID={`delete-income-${src.id}`}
-                      hitSlop={10}
-                    >
-                      <Feather name="trash-2" size={16} color={DANGER} />
-                    </TouchableOpacity>
-                  </TouchableOpacity>
-                );
-              })
-            )}
-            <View style={styles.revenusSummary}>
-              <View style={styles.revenusRow}>
-                <Text style={styles.revenusLabel}>{t("summary.totalBrutAnnual")}</Text>
-                <Text style={styles.revenusTotal} testID="total-brut-annuel">
-                  {fmt(totalBrutAnnuel)}
-                </Text>
-              </View>
-              <View style={styles.revenusRow}>
-                <Text style={styles.revenusLabel}>{t("summary.netMonthlyEst")}</Text>
-                <Text style={[styles.revenusTotal, { color: GOLD }]} testID="net-mensuel-value">
-                  {fmt(netMensuel)}
-                </Text>
-              </View>
-              <View style={styles.revenusRow}>
-                <Text style={styles.revenusLabel}>{t("summary.brutMonthlyAvg")}</Text>
-                <Text style={styles.revenusTotalMuted}>{fmt(brutMensuel)}</Text>
-              </View>
-            </View>
-          </Section>
-
-          {/* Logement */}
-          <Section title={t("section.housing.title")}>
-            <Field
-              label={t("label.rent")}
-              icon={<Feather name="home" size={18} color={COLOR_LOYER} />}
-              right={getCurrency(currency).symbol}
-              value={rent}
-              onChangeText={setRent}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              testID="rent-input"
-            />
-          </Section>
-
-          {/* Prêts */}
-          <Section
-            title={t("section.loans.title")}
-            action={
-              <TouchableOpacity
-                onPress={openAddLoan}
-                style={styles.addBtn}
-                testID="add-loan-button"
-                activeOpacity={0.8}
-              >
-                <Feather name="plus" size={16} color="#000" />
-                <Text style={styles.addBtnText}>{t("btn.add")}</Text>
-              </TouchableOpacity>
-            }
-          >
-            {loans.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Feather name="credit-card" size={24} color={TEXT_3} />
-                <Text style={styles.emptyTitle}>{t("loans.empty.title")}</Text>
-                <Text style={styles.emptyText}>{t("loans.empty.text")}</Text>
-              </View>
-            ) : (
-              loans.map((l) => {
-                const m = loanMonthlyPayment(l);
-                const isDirect = l.mode === "direct";
-                return (
-                  <TouchableOpacity
-                    key={l.id}
-                    style={styles.loanItem}
-                    onPress={() => openEditLoan(l)}
-                    testID={`loan-item-${l.id}`}
-                    activeOpacity={0.8}
-                  >
-                    <View style={styles.loanIcon}>
-                      <Feather name="credit-card" size={18} color={COLOR_PRETS} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.loanName}>{l.name || t("loan.defaultName")}</Text>
-                      <Text style={styles.loanMeta}>
-                        {isDirect
-                          ? t("label.loanDirect")
-                          : `${fmt(parseNumber(l.principal))} · ${l.ratePercent || "0"}% · ${l.years || "0"} ${t("label.years")}`}
-                      </Text>
-                    </View>
-                    <View style={{ alignItems: "flex-end" }}>
-                      <Text style={styles.loanAmount}>{fmt(m)}</Text>
-                      <Text style={styles.loanMetaSmall}>{t("label.perMonth")}</Text>
-                    </View>
-                    <TouchableOpacity
-                      onPress={() => askDeleteLoan(l.id)}
-                      style={styles.trashBtn}
-                      testID={`delete-loan-${l.id}`}
-                      hitSlop={10}
-                    >
-                      <Feather name="trash-2" size={16} color={DANGER} />
-                    </TouchableOpacity>
-                  </TouchableOpacity>
-                );
-              })
-            )}
-          </Section>
-
-          {/* Dépenses mensuelles — 3 familles */}
-          {FAMILY_ORDER.map((family) => {
-            const meta = FAMILY_META[family];
-            const items = itemsByFamily[family];
-            return (
-              <Section
-                key={family}
-                title={t(`family.${family}.label`)}
-                action={
-                  <TouchableOpacity
-                    onPress={() => openAddItem(family)}
-                    style={[styles.addBtn, { backgroundColor: meta.color }]}
-                    testID={`add-item-${family}`}
-                    activeOpacity={0.85}
-                  >
-                    <Feather name="plus" size={16} color="#000" />
-                    <Text style={styles.addBtnText}>{t("btn.add")}</Text>
-                  </TouchableOpacity>
-                }
-              >
-                <View style={styles.familySubRow}>
-                  <Text style={styles.familySub}>{t(`family.${family}.sub`)}</Text>
-                  {family === "besoins" && (
-                    <TouchableOpacity
-                      onPress={() => setRuleInfoOpen(true)}
-                      hitSlop={10}
-                      style={styles.familyInfoBtn}
-                      testID="open-rule-info"
-                    >
-                      <Feather name="info" size={14} color={GOLD} />
-                      <Text style={styles.familyInfoBtnText}>50/30/20</Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-                {items.length === 0 ? (
-                  <View style={styles.emptyCard}>
-                    <Feather name={meta.icon} size={22} color={TEXT_3} />
-                    <Text style={styles.emptyTitle}>{t("family.empty.title")}</Text>
-                    <Text style={styles.emptyText}>{t("family.empty.text")}</Text>
-                  </View>
-                ) : (
-                  items.map((it) => (
-                    <Field
-                      key={it.id}
-                      label={displayItemLabel(it, t)}
-                      icon={<Feather name={it.icon} size={18} color={it.color} />}
-                      right={getCurrency(currency).symbol}
-                      value={it.amount}
-                      onChangeText={(v) => updateItemAmount(it.id, v)}
-                      onLabelChange={(v) => updateItemLabel(it.id, v)}
-                      onDelete={() => deleteItem(it.id)}
-                      keyboardType="decimal-pad"
-                      placeholder="0"
-                      renameHint={t("renameHint")}
-                      testID={`expense-${it.id}`}
-                    />
-                  ))
-                )}
-                <View style={styles.familyTotalRow}>
-                  <Text style={styles.familyTotalLabel}>{interpolate(t("items.totalFamily"), { family: t(`family.${family}.label`).toLowerCase() })}</Text>
-                  <Text style={[styles.familyTotalValue, { color: meta.color }]}>
-                    {fmt(familyTotals[family])}
-                  </Text>
-                </View>
-              </Section>
-            );
-          })}
-
-          {/* Total général */}
-          <View style={styles.expensesTotalRow}>
-            <Text style={styles.expensesTotalLabel}>{t("items.totalMonthly")}</Text>
-            <Text style={styles.expensesTotalValue} testID="expenses-total">
-              {fmt(rentNum + loansMonthly + totalExpenses)}
-            </Text>
-          </View>
-
-          {/* Budget mois par mois */}
-          <Section title={t("section.monthly.title")}>
-            <Text style={styles.familySub}>
-              {t("monthly.intro")}
-            </Text>
-            <MonthlyBreakdown
-              months={months}
-              currentMonthIndex={currentMonthIndex}
-              annualRemaining={annualRemaining}
-              annualIncome={annualIncome}
-              annualExpenses={annualExpenses}
-              currency={currency}
-              labels={{
-                netSmall: t("monthly.netSmall"),
-                colMonth: t("monthly.col.month"),
-                colIncome: t("monthly.col.income"),
-                colExpenses: t("monthly.col.expenses"),
-                colRemaining: t("monthly.col.remaining"),
-                totalAnnual: t("monthly.total.annual"),
-                totalIncome: t("monthly.total.income"),
-                totalExpenses: t("monthly.total.expenses"),
-                totalRemaining: t("monthly.total.remaining"),
-              }}
-            />
-          </Section>
-
-          {/* === Conseils 50/30/20 === */}
-          <Section title={t("section.advice.title")}>
-            <Text style={styles.familySub}>
-              {t("advice.intro")}
-            </Text>
-            {advice.map((a, idx) => {
-              const accent =
-                a.tone === "good"
-                  ? "#10B981"
-                  : a.tone === "warn"
-                    ? "#F59E0B"
-                    : a.tone === "danger"
-                      ? "#EF4444"
-                      : "#3B82F6";
-              return (
-                <View
-                  key={idx}
-                  style={[styles.adviceCard, { borderLeftColor: accent }]}
-                  testID={`advice-${idx}`}
-                >
-                  <View style={styles.adviceHeader}>
-                    <Feather name={a.icon as keyof typeof Feather.glyphMap} size={16} color={accent} />
-                    <Text style={[styles.adviceTitle, { color: accent }]}>{t(a.titleKey)}</Text>
-                  </View>
-                  <Text style={styles.adviceMessage}>{interpolate(t(a.messageKey), a.params)}</Text>
-                </View>
-              );
-            })}
-          </Section>
-
-          {/* === Résultat : camembert à la fin === */}
-          <Section title={t("section.breakdown.title")}>
-            <View style={styles.hero} testID="dashboard-card">
-              <LinearGradient
-                colors={[city.theme.from, city.theme.to]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.heroOverlay}
-              >
-                <Text style={[styles.heroLabel, { color: city.theme.accent }]}>
-                  {city.name.toUpperCase()} · {city.theme.label.toUpperCase()}
-                </Text>
-                <DonutChart
-                  segments={segments}
-                  size={240}
-                  strokeWidth={28}
-                  centerLabel={t("donut.remaining")}
-                  centerValue={fmt(remaining)}
-                  centerValueColor={remainingColor}
-                />
-                <View style={styles.legendWrap}>
-                  {segments.map((s) => (
-                    <View key={s.label} style={styles.legendItem}>
-                      <View style={[styles.legendDot, { backgroundColor: s.color }]} />
-                      <Text style={styles.legendText}>{s.label}</Text>
-                      <Text style={styles.legendValue}>{fmt(s.value)}</Text>
-                    </View>
-                  ))}
-                </View>
-              </LinearGradient>
-            </View>
-          </Section>
-
-          {/* === Export PDF === */}
-          <TouchableOpacity
-            style={[styles.exportBtn, styles.exportBtnPrimary, { marginTop: 16 }]}
-            onPress={exportPdf}
-            testID="export-pdf"
-            activeOpacity={0.85}
-          >
-            <Feather name="file-text" size={18} color="#000" />
-            <Text style={styles.exportBtnTextDark}>{t("btn.exportPdf")}</Text>
-          </TouchableOpacity>
-
-          <View style={{ height: 40 }} />
-        </ScrollView>
+        {/* Budget : premier écran, celui qu'on ouvre */}
+        <View style={{ width: screenW, position: "absolute", left: 0, top: 0, bottom: 0 }}>
+        <BudgetScreen
+          t={t}
+          bottomExtra={adHeight}
+          syncError={budgetSyncError}
+          fmt={fmt}
+          currency={currency}
+          city={city}
+          budgetRatio={budgetRatio}
+          premiumProfile={premiumProfile}
+          adviceI18n={adviceI18n}
+          showScopeBadge={!!premiumUser}
+          activeWorkspaceId={activeWorkspaceId}
+          resolvedScopeLabel={resolvedScopeLabel}
+          scopeSwitching={budgetScope !== budgetScopeTarget}
+          budgetSwitcherOpen={budgetSwitcherOpen}
+          onPressMonth={setMonthEditor}
+          incomes={incomes}
+          tithePercent={tithePercent}
+          totalBrutAnnuel={totalBrutAnnuel}
+          brutMensuel={brutMensuel}
+          monthlyTithe={monthlyTithe}
+          netMensuel={netMensuel}
+          netMoyen={netMoyen}
+          rent={rent}
+          loans={loans}
+          humanRemaining={humanRemaining}
+          itemsByFamily={itemsByFamily}
+          familyTotals={familyTotals}
+          rentNum={rentNum}
+          loansMonthly={loansMonthly}
+          totalExpenses={totalExpenses}
+          monthlyExpenses={monthlyExpenses}
+          remaining={remaining}
+          remainingColor={remainingColor}
+          months={months}
+          currentMonthIndex={currentMonthIndex}
+          annualIncome={annualIncome}
+          annualExpenses={annualExpenses}
+          annualRemaining={annualRemaining}
+          advice={advice}
+          segments={segments}
+          onBudgetScroll={onBudgetScroll}
+          onOpenRuleInfo={() => setRuleInfoOpen(true)}
+          onOpenBudgetSwitcher={() => setBudgetSwitcherOpen(true)}
+          onCloseBudgetSwitcher={() => setBudgetSwitcherOpen(false)}
+          onAddIncome={openAddIncome}
+          onEditIncome={openEditIncome}
+          onDeleteIncome={askDeleteIncome}
+          onAddLoan={openAddLoan}
+          onEditLoan={openEditLoan}
+          onDeleteLoan={askDeleteLoan}
+          onOpenSchedule={setScheduleLoan}
+          onAddItem={openAddItem}
+          onItemAmountChange={updateItemAmount}
+          onItemPeriod={(it) => setPeriodItem(it)}
+          onItemEmoji={(it) => setEmojiFor(it)}
+          benchmark={benchmark}
+          benchmarkPremium={tier !== "free"}
+          onItemLabelChange={updateItemLabel}
+          onDeleteItem={deleteItem}
+          onExportPdf={exportPdf}
+        />
         </View>
 
         {/* ====== Converter tab (Google Translate style) ====== */}
         <View style={{ width: screenW, position: "absolute", left: screenW * 2, top: 0, bottom: 0 }}>
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.header}>
-            <View>
-              <Text style={styles.eyebrow}>{t("tab.converter")}</Text>
-              <Text style={styles.title}>{t("section.converter.title")}</Text>
-            </View>
-            <TouchableOpacity
-              onPress={() => refreshRates(true)}
-              style={styles.headerBtn}
-              testID="refresh-rates"
-              activeOpacity={0.85}
-              disabled={ratesLoading}
-            >
-              <Feather name="refresh-cw" size={16} color={ratesLoading ? TEXT_3 : GOLD} />
-            </TouchableOpacity>
-          </View>
-
-          {/* From card */}
-          <View style={styles.convCard}>
-            <TouchableOpacity
-              style={styles.convChip}
-              onPress={() => setConvPickerFor("from")}
-              testID="conv-from-chip"
-              activeOpacity={0.85}
-            >
-              <Text style={styles.convChipFlag}>{getCurrency(convFrom).flag}</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.convChipCode}>{getCurrency(convFrom).code}</Text>
-                <Text style={styles.convChipName}>{getCurrency(convFrom).name}</Text>
-              </View>
-              <Feather name="chevron-down" size={20} color={TEXT_3} />
-            </TouchableOpacity>
-            <TextInput
-              style={styles.convBigInput}
-              value={convAmount}
-              onChangeText={setConvAmount}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              placeholderTextColor={TEXT_3}
-              selectTextOnFocus
-              returnKeyType="done"
-              testID="conv-amount"
-            />
-            <Text style={styles.convSymbolHint}>{getCurrency(convFrom).symbol}</Text>
-          </View>
-
-          {/* Swap button */}
-          <View style={styles.convSwapWrap}>
-            <View style={styles.convDivider} />
-            <TouchableOpacity
-              onPress={swapConv}
-              style={styles.convSwapBtn}
-              testID="conv-swap"
-              activeOpacity={0.85}
-            >
-              <Feather name="repeat" size={20} color="#000" />
-            </TouchableOpacity>
-            <View style={styles.convDivider} />
-          </View>
-
-          {/* To card */}
-          <View style={[styles.convCard, styles.convCardResult]}>
-            <TouchableOpacity
-              style={styles.convChip}
-              onPress={() => setConvPickerFor("to")}
-              testID="conv-to-chip"
-              activeOpacity={0.85}
-            >
-              <Text style={styles.convChipFlag}>{getCurrency(convTo).flag}</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.convChipCode}>{getCurrency(convTo).code}</Text>
-                <Text style={styles.convChipName}>{getCurrency(convTo).name}</Text>
-              </View>
-              <Feather name="chevron-down" size={20} color={TEXT_3} />
-            </TouchableOpacity>
-            <Text style={styles.convBigResult} testID="conv-result">
-              {formatCurrency(convResult, convTo)}
-            </Text>
-            <Text style={styles.convRateMeta}>
-              {rates
-                ? `1 ${convFrom} ≈ ${formatCurrency(
-                    convert(1, convFrom, convTo, rates),
-                    convTo
-                  )} · ${t("converter.updated")} ${formatRelativeAgo(rates.fetchedAt)}`
-                : t("converter.loading")}
-            </Text>
-          </View>
-
-          {/* History */}
-          <View style={{ marginTop: 24 }}>
-            <View style={styles.historyHeader}>
-              <Text style={styles.sectionTitle}>{t("converter.history")}</Text>
-              {convHistory.length > 0 && (
-                <TouchableOpacity onPress={() => setConvHistory([])} testID="clear-history">
-                  <Text style={styles.historyClear}>{t("converter.clearHistory")}</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-            {convHistory.length === 0 ? (
-              <Text style={styles.familySub}>{t("converter.historyEmpty")}</Text>
-            ) : (
-              convHistory.map((h) => (
-                <TouchableOpacity
-                  key={h.id}
-                  style={styles.historyRow}
-                  onPress={() => restoreHistory(h)}
-                  testID={`history-${h.id}`}
-                  activeOpacity={0.85}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.historyMain}>
-                      {formatCurrency(h.amount, h.from)} → {formatCurrency(h.result, h.to)}
-                    </Text>
-                    <Text style={styles.historyMeta}>
-                      {h.from} → {h.to} · {formatRelativeAgo(h.timestamp)}
-                    </Text>
-                  </View>
-                  <Feather name="corner-up-left" size={16} color={TEXT_3} />
-                </TouchableOpacity>
-              ))
-            )}
-          </View>
-          <View style={{ height: 40 }} />
-        </ScrollView>
+          <ConverterScreen
+            bottomExtra={adHeight}
+            convFrom={convFrom}
+            convTo={convTo}
+            convAmount={convAmount}
+            convResult={convResult}
+            rates={rates}
+            ratesLoading={ratesLoading}
+            convHistory={convHistory}
+            t={t}
+            onAmountChange={setConvAmount}
+            onOpenPicker={setConvPickerFor}
+            onSwap={swapConv}
+            onRefreshRates={() => refreshRates(true)}
+            onRestoreHistory={restoreHistory}
+            onClearHistory={() => setConvHistory([])}
+          />
         </View>
 
-        {/* ====== Settings tab ====== */}
-        <View style={{ width: screenW, position: "absolute", left: 0, top: 0, bottom: 0 }}>
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.header}>
+        {/* ====== Premium / Profil tab (style Instagram : tout à droite) ====== */}
+        <View style={{ width: screenW, position: "absolute", left: screenW * 3, top: 0, bottom: 0 }}>
+          <View style={[styles.header, { paddingHorizontal: 20, alignItems: "center" }]}>
             <View>
-              <Text style={styles.eyebrow}>{t("tab.settings")}</Text>
-              <Text style={styles.title}>{t("settings.title")}</Text>
+              <Text style={styles.eyebrow}>{t("tab.premium")}</Text>
+              <Text style={styles.title}>NETbudget</Text>
+            </View>
+            {/* Les réglages vivent ici : un engrenage, comme partout ailleurs. */}
+            <View ref={tourSettings} collapsable={false}>
+              <TouchableOpacity
+                onPress={() => setSettingsOpen(true)}
+                style={styles.settingsGear}
+                accessibilityRole="button"
+                accessibilityLabel={t("tab.settings")}
+                testID="open-settings"
+                hitSlop={8}
+              >
+                <Feather name="settings" size={22} color={TEXT_2} />
+              </TouchableOpacity>
             </View>
           </View>
-          <Text style={styles.sectionSubtitle}>{t("settings.intro")}</Text>
-
-          <Section title={t("settings.currency.title")} subtitle={t("settings.currency.hint")}>
-            <TouchableOpacity
-              style={styles.inputWrap}
-              onPress={() => setCurrencyPickerOpen(true)}
-              testID="open-currency-picker"
-              activeOpacity={0.85}
-            >
-              <Text style={[styles.currencyFlag, { marginRight: 12 }]}>{getCurrency(currency).flag}</Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.inputLabel}>{getCurrency(currency).code}</Text>
-                <Text style={styles.inputValue}>{getCurrency(currency).name}</Text>
-              </View>
-              <Feather name="chevron-right" size={20} color={TEXT_3} />
-            </TouchableOpacity>
-          </Section>
-
-          <Section title={t("settings.language.title")} subtitle={t("settings.language.hint")}>
-            <TouchableOpacity
-              style={styles.inputWrap}
-              onPress={() => setLangPickerOpen(true)}
-              testID="open-lang-picker"
-              activeOpacity={0.85}
-            >
-              <Text style={[styles.currencyFlag, { marginRight: 12 }]}>
-                {LANGUAGES.find((l) => l.code === lang)?.flag ?? "🌐"}
-              </Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.inputLabel}>{lang.toUpperCase()}</Text>
-                <Text style={styles.inputValue}>
-                  {LANGUAGES.find((l) => l.code === lang)?.label ?? lang}
-                </Text>
-              </View>
-              <Feather name="chevron-right" size={20} color={TEXT_3} />
-            </TouchableOpacity>
-          </Section>
-
-          <Section title={t("settings.location.title")} subtitle={t("settings.location.hint")}>
-            <TouchableOpacity
-              style={styles.inputWrap}
-              onPress={() => {
-                setPickerCountry(city.countryCode);
-                setPickerStep("country");
-                setCitySearch("");
-                setCityPickerOpen(true);
-              }}
-              testID="city-picker-button"
-              activeOpacity={0.8}
-            >
-              <Text style={[styles.currencyFlag, { marginRight: 12 }]}>
-                {getCountry(city.countryCode)?.flag ?? "🌍"}
-              </Text>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.inputLabel}>{city.name}</Text>
-                <Text style={styles.inputValue}>{city.region}</Text>
-              </View>
-              <View style={[styles.indexBadge, { borderColor: city.theme.accent, borderWidth: 1, marginRight: 6 }]}>
-                <Text style={[styles.indexBadgeText, { color: city.theme.accent }]}>
-                  ×{city.index.toFixed(2)}
-                </Text>
-              </View>
-              <Feather name="chevron-right" size={20} color={TEXT_3} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setCityInfoOpen(true)}
-              style={styles.infoRow}
-              testID="city-info-button"
-              activeOpacity={0.7}
-            >
-              <Feather name="info" size={14} color={TEXT_3} />
-              <Text style={styles.infoRowText}>{t("info.indexHelp")}</Text>
-            </TouchableOpacity>
-          </Section>
-
-          <Section title={t("settings.notifications.title")}>
-            <View style={styles.toggleRow}>
-              <Feather
-                name="bell"
-                size={20}
-                color={monthlyReminder ? GOLD : TEXT_3}
-                style={{ marginRight: 12 }}
-              />
-              <Text style={[styles.toggleLabel, { flex: 1 }]}>
-                {t("settings.notifications.title")}
-              </Text>
-              <Switch
-                value={monthlyReminder}
-                onValueChange={toggleMonthlyReminder}
-                trackColor={{ false: BORDER, true: GOLD }}
-                thumbColor="#fff"
-                ios_backgroundColor={BORDER}
-                testID="settings-notifications-toggle"
-              />
-            </View>
-          </Section>
-
-          <Section title={t("settings.danger.title")}>
-            <TouchableOpacity
-              onPress={askResetAll}
-              style={[styles.exportBtn, { backgroundColor: DANGER }]}
-              testID="settings-reset"
-              activeOpacity={0.85}
-            >
-              <Feather name="trash-2" size={18} color="#fff" />
-              <Text style={[styles.exportBtnTextDark, { color: "#fff" }]}>
-                {t("settings.reset.btn")}
-              </Text>
-            </TouchableOpacity>
-          </Section>
-          <View style={{ height: 40 }} />
-        </ScrollView>
+          <PremiumHomePanel onGoBudget={() => setTab("budget")} bottomExtra={adHeight} />
         </View>
         </Animated.View>
         </GestureDetector>
       </KeyboardAvoidingView>
 
-      {/* Floating "Terminé" button while keyboard is up */}
-      {keyboardVisible && (
+      {/* Bouton flottant « Terminé » tant que le clavier est ouvert. Posé juste
+          au-dessus du clavier : à hauteur fixe, il restait caché derrière lui,
+          puis réapparaissait au bas de l'écran une fois le clavier fermé. */}
+      {kbLift > 0 && (
         <TouchableOpacity
-          style={styles.dismissKbBtn}
+          style={[styles.dismissKbBtn, { bottom: kbLift + 12 }]}
           onPress={() => Keyboard.dismiss()}
           activeOpacity={0.85}
           testID="dismiss-keyboard"
@@ -1683,1741 +1604,366 @@ export default function Index() {
       )}
 
       {/* Converter Currency Picker Modal */}
-      <Modal
+      <CurrencySheetModal
         visible={convPickerFor !== null}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setConvPickerFor(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => setConvPickerFor(null)}
+        title={`${convPickerFor === "from" ? t("converter.from") : t("converter.to")} · ${t("modal.chooseCurrency")}`}
+        selected={convPickerFor === "from" ? convFrom : convTo}
+        sheetHeight={sheetHeight}
+        closeTestID="close-conv-picker"
+        optionTestIDPrefix="conv-currency-"
+        onSelect={(code) => {
+          if (convPickerFor === "from") setConvFrom(code);
+          else setConvTo(code);
+          setConvPickerFor(null);
+        }}
+        onClose={() => setConvPickerFor(null)}
+      />
+
+
+
+      {/* Déverrouillage d'abonnement : une seule fois par palier atteint.
+          Monté ici, sur l'écran d'accueil, parce que c'est là qu'on revient
+          après l'achat — et parce qu'il doit passer AVANT tout le reste. */}
+      {tierUnlock.tier ? (
+        <TierUnlock
+          tier={tierUnlock.tier}
+          visible={tierUnlock.visible && !settingsOpen}
+          onClose={() => void tierUnlock.dismiss()}
+        />
+      ) : null}
+
+      <TesterConsent
+        visible={consent.needed}
+        tier={tier}
+        defaultName={premiumProfileName}
+        busy={consent.busy}
+        onAccept={(name) => void consent.submit(name, true)}
+        onDecline={() => void consent.submit("", false)}
+      />
+
+      <WhatsNewSheet
+        visible={whatsNew.visible}
+        version={whatsNew.version}
+        onClose={() => void whatsNew.dismiss()}
+      />
+
+      {/* Visite guidée : posée en dernier pour passer au-dessus de la barre
+          d'onglets, qui est justement ce qu'elle désigne. */}
+      <TourOverlay />
+
+      {/* Fête d'anniversaire (jour J, une fois par an) */}
+      {renderBirthday(bdayOpen && !settingsOpen)}
+
+      {/* Échéancier détaillé d'un prêt */}
+      {scheduleLoan ? (
+        <LoanScheduleModal
+          visible
+          onClose={() => setScheduleLoan(null)}
+          loanName={scheduleLoan.name || t("loan.defaultName")}
+          principal={parseNumber(scheduleLoan.principal)}
+          ratePercent={parseNumber(scheduleLoan.ratePercent)}
+          years={loanTermYears(scheduleLoan)}
+          startIso={scheduleLoan.startDate}
+          monthlyPayment={loanMonthlyPayment(scheduleLoan)}
+          repayment={scheduleLoan.repayment ?? "annuity"}
+          format={fmt}
+        />
+      ) : null}
+
+      <TabBar
+        tab={tab}
+        tabBadges={tabBadges}
+        above={
+          <AdBanner
+            enabled={adsOn}
+            onHeight={setAdHeight}
+            removeLabel={t("ads.remove")}
+            onRemove={() => router.push("/plans" as never)}
           />
-          <View style={[styles.sheet, { height: sheetHeight }]}>
-            <View style={styles.sheetHandle} />
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>
-                {convPickerFor === "from" ? t("converter.from") : t("converter.to")} ·{" "}
-                {t("modal.chooseCurrency")}
-              </Text>
-              <TouchableOpacity
-                onPress={() => setConvPickerFor(null)}
-                testID="close-conv-picker"
-              >
-                <Feather name="x" size={22} color={TEXT_2} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-              {CURRENCIES.map((c) => {
-                const current = convPickerFor === "from" ? convFrom : convTo;
-                const active = c.code === current;
-                return (
-                  <TouchableOpacity
-                    key={c.code}
-                    style={[styles.currencyRow, active && styles.currencyRowActive]}
-                    onPress={() => {
-                      if (convPickerFor === "from") setConvFrom(c.code);
-                      else setConvTo(c.code);
-                      setConvPickerFor(null);
-                    }}
-                    testID={`conv-currency-${c.code}`}
-                    activeOpacity={0.85}
-                  >
-                    <Text style={styles.currencyFlag}>{c.flag}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.currencyName}>{c.name}</Text>
-                      <Text style={styles.currencyMeta}>{c.code}</Text>
-                    </View>
-                    <View style={styles.currencySymbol}>
-                      <Text style={styles.currencySymbolText}>{c.symbol}</Text>
-                    </View>
-                    {active && (
-                      <Feather name="check" size={18} color={GOLD} style={{ marginLeft: 10 }} />
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
+        }
+        swipeX={swipeX}
+        screenW={screenW}
+        bottomInset={insets.bottom}
+        t={t}
+        onSelectTab={setTab}
+        onSlideToIndex={setTabFromIndex}
+      />
 
-      {/* Language Picker Modal */}
-      <Modal
-        visible={langPickerOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setLangPickerOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => setLangPickerOpen(false)}
-          />
-          <View style={[styles.sheet, { height: sheetHeight }]}>
-            <View style={styles.sheetHandle} />
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>{t("modal.chooseLanguage")}</Text>
-              <TouchableOpacity
-                onPress={() => setLangPickerOpen(false)}
-                testID="close-lang-picker"
-              >
-                <Feather name="x" size={22} color={TEXT_2} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-              {LANGUAGES.map((l) => {
-                const active = l.code === lang;
-                return (
-                  <TouchableOpacity
-                    key={l.code}
-                    style={[styles.currencyRow, active && styles.currencyRowActive]}
-                    onPress={() => {
-                      setLang(l.code);
-                      setLangPickerOpen(false);
-                    }}
-                    testID={`lang-option-${l.code}`}
-                    activeOpacity={0.85}
-                  >
-                    <Text style={styles.currencyFlag}>{l.flag}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.currencyName}>{l.label}</Text>
-                      <Text style={styles.currencyMeta}>{l.code.toUpperCase()}</Text>
-                    </View>
-                    {active && <Feather name="check" size={18} color={GOLD} style={{ marginLeft: 10 }} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
 
-      {/* Currency Picker Modal */}
-      <Modal
-        visible={currencyPickerOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setCurrencyPickerOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => setCurrencyPickerOpen(false)}
-          />
-          <View style={[styles.sheet, { height: sheetHeight }]}>
-            <View style={styles.sheetHandle} />
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle}>{t("modal.chooseCurrency")}</Text>
-              <TouchableOpacity
-                onPress={() => setCurrencyPickerOpen(false)}
-                testID="close-currency-picker"
-              >
-                <Feather name="x" size={22} color={TEXT_2} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
-              {CURRENCIES.map((c) => {
-                const active = c.code === currency;
-                return (
-                  <TouchableOpacity
-                    key={c.code}
-                    style={[styles.currencyRow, active && styles.currencyRowActive]}
-                    onPress={() => {
-                      setCurrency(c.code);
-                      setCurrencyPickerOpen(false);
-                    }}
-                    testID={`currency-option-${c.code}`}
-                    activeOpacity={0.85}
-                  >
-                    <Text style={styles.currencyFlag}>{c.flag}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.currencyName}>{c.name}</Text>
-                      <Text style={styles.currencyMeta}>{c.code}</Text>
-                    </View>
-                    <View style={styles.currencySymbol}>
-                      <Text style={styles.currencySymbolText}>{c.symbol}</Text>
-                    </View>
-                    {active && <Feather name="check" size={18} color={GOLD} style={{ marginLeft: 10 }} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
 
-      {/* Bottom Tab Bar — sur Android (edge-to-edge), la barre système
-          (3 boutons ou geste) recouvre le bas de l'app : on ajoute l'inset
-          bas du téléphone au padding pour que les onglets restent visibles. */}
-      <View
-        style={[
-          styles.tabBar,
-          Platform.OS === "android" ? { paddingBottom: 12 + insets.bottom } : null,
-        ]}
-      >
-        {([
-          { key: "settings", icon: "settings" },
-          { key: "budget", icon: "pie-chart" },
-          { key: "converter", icon: "refresh-cw" },
-        ] as { key: Tab; icon: keyof typeof Feather.glyphMap }[]).map((it) => {
-          const active = tab === it.key;
-          return (
-            <TouchableOpacity
-              key={it.key}
-              onPress={() => setTab(it.key)}
-              style={styles.tabBtn}
-              testID={`tab-${it.key}`}
-              activeOpacity={0.7}
-            >
-              <Feather name={it.icon} size={22} color={active ? GOLD : TEXT_3} />
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
-                {t(`tab.${it.key}`)}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-
-      {/* City Picker Modal (2-step : pays → ville) */}
-      <Modal
-        visible={cityPickerOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setCityPickerOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => { Keyboard.dismiss(); setCityPickerOpen(false); }}
-          />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
-            style={{ width: "100%" }}
-          >
-          <View style={[styles.sheet, { height: sheetHeight }]}>
-            <View style={styles.sheetHandle} />
-            <View style={styles.sheetHeader}>
-              {pickerStep === "city" ? (
-                <TouchableOpacity
-                  onPress={() => { setPickerStep("country"); setCitySearch(""); }}
-                  hitSlop={10}
-                  testID="picker-back-to-country"
-                  style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-                >
-                  <Feather name="chevron-left" size={20} color={TEXT_2} />
-                  <Text style={styles.sheetTitle}>
-                    {getCountry(pickerCountry ?? "")?.flag} {getCountry(pickerCountry ?? "")?.name}
-                  </Text>
-                </TouchableOpacity>
-              ) : (
-                <Text style={styles.sheetTitle}>{t("modal.chooseCountry")}</Text>
-              )}
-              <TouchableOpacity onPress={() => { Keyboard.dismiss(); setCityPickerOpen(false); }} testID="close-city-picker">
-                <Feather name="x" size={22} color={TEXT_2} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.searchWrap}>
-              <Feather name="search" size={16} color={TEXT_3} />
-              <TextInput
-                style={styles.searchInput}
-                value={citySearch}
-                onChangeText={setCitySearch}
-                placeholder={pickerStep === "country" ? t("btn.searchCountry") : t("btn.search")}
-                placeholderTextColor={TEXT_3}
-                returnKeyType="search"
-                testID="city-search-input"
-              />
-              {citySearch.length > 0 && (
-                <TouchableOpacity
-                  onPress={() => setCitySearch("")}
-                  hitSlop={10}
-                  testID="city-search-clear"
-                >
-                  <Feather name="x-circle" size={16} color={TEXT_3} />
-                </TouchableOpacity>
-              )}
-            </View>
-            {pickerStep === "country" ? (
-              <FlatList
-                data={filteredCountries}
-                keyExtractor={(c) => c.code}
-                keyboardShouldPersistTaps="handled"
-                style={{ flex: 1 }}
-                ListHeaderComponent={
-                  globalCitySuggestions.length > 0 ? (
-                    <View>
-                      <View style={styles.regionHeader}>
-                        <Text style={styles.regionHeaderText}>{t("country.citySuggestions")}</Text>
-                      </View>
-                      {globalCitySuggestions.map((sug) => {
-                        const country = COUNTRIES.find((c) => c.code === sug.countryCode);
-                        return (
-                          <TouchableOpacity
-                            key={sug.id}
-                            style={styles.cityRow}
-                            onPress={() => {
-                              setCity(sug);
-                              setCityPickerOpen(false);
-                              setCitySearch("");
-                            }}
-                            testID={`city-suggestion-${sug.id}`}
-                          >
-                            <Text style={{ fontSize: 20, marginRight: 12 }}>{country?.flag ?? "🌍"}</Text>
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.cityName}>{sug.name}</Text>
-                              <Text style={styles.cityRegion}>
-                                {country?.name ?? sug.countryCode} · {sug.region}
-                              </Text>
-                            </View>
-                            <View style={styles.cityIndex}>
-                              <Text style={[styles.cityIndexText, { color: sug.index > 1 ? GOLD : SUCCESS }]}>
-                                ×{sug.index.toFixed(2)}
-                              </Text>
-                            </View>
-                          </TouchableOpacity>
-                        );
-                      })}
-                      {filteredCountries.length > 0 && (
-                        <View style={[styles.regionHeader, { marginTop: 8 }]}>
-                          <Text style={styles.regionHeaderText}>{t("country.allCountries")}</Text>
-                        </View>
-                      )}
-                    </View>
-                  ) : null
-                }
-                ListEmptyComponent={
-                  globalCitySuggestions.length === 0 ? (
-                    <View style={styles.cityEmpty} testID="country-empty">
-                      <Feather name="search" size={20} color={TEXT_3} />
-                      <Text style={styles.cityEmptyTitle}>{t("country.noResult")}</Text>
-                      <Text style={styles.cityEmptyText}>{t("city.noResultHint")}</Text>
-                    </View>
-                  ) : null
-                }
-                renderItem={({ item }) => {
-                  const active = city.countryCode === item.code;
-                  const count = citiesByCountry(item.code).length;
-                  return (
-                    <TouchableOpacity
-                      style={[styles.cityRow, active && styles.cityRowActive]}
-                      onPress={() => {
-                        setPickerCountry(item.code);
-                        setPickerStep("city");
-                        setCitySearch("");
-                      }}
-                      testID={`country-option-${item.code}`}
-                    >
-                      <Text style={{ fontSize: 24, marginRight: 12 }}>{item.flag}</Text>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.cityName}>{item.name}</Text>
-                        <Text style={styles.cityRegion}>{count} {count > 1 ? t("country.cities") : t("country.city")}</Text>
-                      </View>
-                      <Feather name="chevron-right" size={20} color={TEXT_3} />
-                    </TouchableOpacity>
-                  );
-                }}
-              />
-            ) : (
-              <SectionList<City, { title: string }>
-                sections={(() => {
-                  const grouped: Record<string, City[]> = {};
-                  for (const c of filteredCities) {
-                    if (!grouped[c.region]) grouped[c.region] = [];
-                    grouped[c.region].push(c);
-                  }
-                  return Object.entries(grouped).map(([region, data]) => ({ title: region, data }));
-                })()}
-                keyExtractor={(c) => c.id}
-                keyboardShouldPersistTaps="handled"
-                style={{ flex: 1 }}
-                stickySectionHeadersEnabled={false}
-                renderSectionHeader={({ section }) => (
-                  <View style={styles.regionHeader}>
-                    <Text style={styles.regionHeaderText}>{section.title}</Text>
-                  </View>
-                )}
-                ListEmptyComponent={
-                  <View style={styles.cityEmpty} testID="city-empty">
-                    <Feather name="search" size={20} color={TEXT_3} />
-                    <Text style={styles.cityEmptyTitle}>{t("city.noResult")}</Text>
-                    <Text style={styles.cityEmptyText}>{t("city.noResultHint")}</Text>
-                  </View>
-                }
-                renderItem={({ item }) => {
-                  const active = item.id === city.id;
-                  return (
-                    <TouchableOpacity
-                      style={[styles.cityRow, active && styles.cityRowActive]}
-                      onPress={() => {
-                        setCity(item);
-                        setCityPickerOpen(false);
-                        setCitySearch("");
-                      }}
-                      testID={`city-option-${item.id}`}
-                    >
-                      <View style={[styles.cityDot, { backgroundColor: item.theme.accent }]} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.cityName}>{item.name}</Text>
-                        <Text style={styles.cityRegion}>{item.region}</Text>
-                      </View>
-                      <View style={styles.cityIndex}>
-                        <Text
-                          style={[
-                            styles.cityIndexText,
-                            { color: item.index > 1 ? GOLD : SUCCESS },
-                          ]}
-                        >
-                          ×{item.index.toFixed(2)}
-                        </Text>
-                      </View>
-                      {active && <Feather name="check" size={18} color={GOLD} style={{ marginLeft: 10 }} />}
-                    </TouchableOpacity>
-                  );
-                }}
-              />
-            )}
-          </View>
-          </KeyboardAvoidingView>
-        </View>
-      </Modal>
-
-      {/* City Info Modal */}
-      <Modal
-        visible={cityInfoOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCityInfoOpen(false)}
-      >
-        <View style={styles.confirmBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => setCityInfoOpen(false)}
-          />
-          <View style={styles.confirmBox}>
-            <Text style={styles.confirmTitle}>{t("info.indexTitle")}</Text>
-            <Text style={styles.confirmMessage}>{t("info.indexBody")}</Text>
-            <Text style={[styles.confirmMessage, { marginTop: 10, fontWeight: "700" }]}>
-              {t("info.indexFooter")}
-            </Text>
-            {INDEX_SOURCES.map((src) => (
-              <TouchableOpacity
-                key={src.url}
-                onPress={() => Linking.openURL(src.url)}
-                style={styles.sourceLinkRow}
-                activeOpacity={0.7}
-                testID={`source-link-${src.url}`}
-              >
-                <Feather name="external-link" size={13} color={GOLD} />
-                <Text style={styles.sourceLinkText}>{src.label}</Text>
-              </TouchableOpacity>
-            ))}
-            <TouchableOpacity
-              style={styles.infoCloseBtn}
-              onPress={() => setCityInfoOpen(false)}
-              testID="close-city-info"
-            >
-              <Text style={styles.infoCloseText}>{t("btn.understood")}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* 50/30/20 Rule Info Modal */}
-      <Modal
+      {/* Ratio budgétaire — Info Modal (personnalisée si Premium loggé) */}
+      <RatioInfoModal
         visible={ruleInfoOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setRuleInfoOpen(false)}
-      >
-        <View style={styles.confirmBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => setRuleInfoOpen(false)}
-          />
-          <View style={styles.confirmBox}>
-            <Text style={styles.confirmTitle}>{t("rule.title")}</Text>
-            <Text style={styles.confirmMessage}>
-              {t("rule.intro")}
-            </Text>
-            <Text style={[styles.confirmMessage, { marginTop: 10 }]}>
-              <Text style={{ color: "#10B981", fontWeight: "800" }}>{t("rule.needsHead")} </Text>
-              {t("rule.needsBody")}
-            </Text>
-            <Text style={[styles.confirmMessage, { marginTop: 8 }]}>
-              <Text style={{ color: "#A855F7", fontWeight: "800" }}>{t("rule.wantsHead")} </Text>
-              {t("rule.wantsBody")}
-            </Text>
-            <Text style={[styles.confirmMessage, { marginTop: 8 }]}>
-              <Text style={{ color: "#F59E0B", fontWeight: "800" }}>{t("rule.savingsHead")} </Text>
-              {t("rule.savingsBody")}
-            </Text>
-            <Text style={[styles.confirmMessage, { marginTop: 12, fontStyle: "italic" }]}>
-              {t("rule.tip")}
-            </Text>
-            <TouchableOpacity
-              style={styles.infoCloseBtn}
-              onPress={() => setRuleInfoOpen(false)}
-              testID="close-rule-info"
-            >
-              <Text style={styles.infoCloseText}>{t("btn.understood")}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        premiumProfile={premiumProfile}
+        adviceI18n={adviceI18n}
+        t={t}
+        onClose={() => setRuleInfoOpen(false)}
+      />
 
       {/* Income Source Modal (Add / Edit) */}
-      <Modal
+      <IncomeModal
         visible={incomeModalOpen}
+        editingIncome={editingIncome}
+        incomeForm={incomeForm}
+        setIncomeForm={setIncomeForm}
+        currency={currency}
+        tithePercent={tithePercent}
+        countryCode={city.countryCode}
+        sheetHeight={sheetHeight}
+        keyboardVerticalOffset={0}
+        t={t}
+        onChangeType={changeIncomeType}
+        onChangeProStatus={changeIncomeProStatus}
+        onSave={saveIncome}
+        onClose={() => setIncomeModalOpen(false)}
+      />
+
+      {/* Revenus d'un mois précis */}
+      <MonthEditorModal
+        monthIndex={monthEditor}
+        incomes={incomes}
+        tithePercent={tithePercent}
+        currency={currency}
+        sheetHeight={sheetHeight}
+        keyboardVerticalOffset={0}
+        t={t}
+        onChange={setIncomes}
+        onClose={() => setMonthEditor(null)}
+      />
+
+
+      <PaywallSheet visible={paywall.visible} reason={paywall.reason} onClose={paywall.close} />
+
+      {/* Réglages : plus un onglet, une page qui s'ouvre depuis le Profil. */}
+      <Modal
+        visible={settingsOpen}
         animationType="slide"
-        transparent
-        onRequestClose={() => setIncomeModalOpen(false)}
+        presentationStyle="fullScreen"
+        onRequestClose={() => setSettingsOpen(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => { Keyboard.dismiss(); setIncomeModalOpen(false); }}
+        <View style={[styles.safe, { paddingTop: insets.top }]}>
+          <SettingsScreen
+            onClose={() => setSettingsOpen(false)}
+            onNavigate={(route) => {
+              reopenSettingsOnFocus.current = true;
+              setSettingsOpen(false);
+              router.push(route as never);
+            }}
+            currency={currency}
+            lang={lang}
+            city={city}
+            monthlyReminder={monthlyReminder}
+            tithePercent={tithePercent}
+            onChangeGiving={(enabled, pct) => void setGiving(enabled, pct)}
+            locationFromProfile={!!premiumUser?.id}
+            canDeleteAccount={!!premiumUser}
+            t={t}
+            onOpenCurrencyPicker={() => setCurrencyPickerOpen(true)}
+            onOpenLangPicker={() => setLangPickerOpen(true)}
+            onOpenCityPicker={() => {
+              setPickerCountry(city.countryCode);
+              setPickerStep("country");
+              setCitySearch("");
+              setCityPickerOpen(true);
+            }}
+            onOpenCityInfo={() => setCityInfoOpen(true)}
+            onToggleMonthlyReminder={toggleMonthlyReminder}
+            onResetAll={askResetAll}
+            onDeleteAccount={askDeleteAccount}
+            onReplayTour={() => void tour.replay()}
+            onTestNotification={() => void sendTestNotification()}
+            isTester={isTester}
+            onReplayBirthday={(kind) => void replayBirthday(kind)}
+            forcedTier={forcedTier}
+            tier={tier}
+            occupation={profileOccupation}
+            onForceTier={(tier) => {
+              void setTierOverride(tier).then(() => {
+                setForcedTier(tier);
+                // On rediffuse le palier : les écrans déjà montés (pastille,
+                // gardes, tuiles) se remettent à jour sans relancer l'app.
+                // Un palier forcé est écrit localement : aucun webhook à attendre, une
+                // seule lecture suffit.
+                void refreshTier(undefined, 1);
+                reloadPremiumProfile();
+              });
+            }}
           />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
-            style={{ width: "100%" }}
-          >
-            <View style={[styles.sheet, { height: sheetHeight }]}>
-              <View style={styles.sheetHandle} />
-              <View style={styles.sheetHeader}>
-                <Text style={styles.sheetTitle}>
-                  {editingIncome ? t("modal.editIncome") : t("modal.newIncome")}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => { Keyboard.dismiss(); setIncomeModalOpen(false); }}
-                  testID="close-income-modal"
-                >
-                  <Feather name="x" size={22} color={TEXT_2} />
-                </TouchableOpacity>
-              </View>
-              <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ paddingBottom: 8 }}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-              >
-                <Dropdown<IncomeType>
-                  label={t("income.type")}
-                  icon={
-                    <Feather
-                      name={TYPE_ICON[incomeForm.type] as keyof typeof Feather.glyphMap}
-                      size={18}
-                      color={GOLD}
-                    />
-                  }
-                  value={incomeForm.type}
-                  options={(Object.keys(TYPE_LABEL) as IncomeType[]).map((code) => ({
-                    value: code,
-                    label: t(`incomeType.${code}`),
-                    hint: t(`incomeType.${code}Hint`),
-                  }))}
-                  onChange={changeIncomeType}
-                  testID="income-type-dropdown"
-                />
-
-                <Field
-                  label={t("income.name")}
-                  icon={<Feather name="tag" size={18} color={GOLD} />}
-                  value={incomeForm.label}
-                  onChangeText={(v) => setIncomeForm((f) => ({ ...f, label: v }))}
-                  placeholder={t(`incomeType.${incomeForm.type}`)}
-                  testID="income-label"
-                />
-
-                <Field
-                  label={t("income.amount")}
-                  icon={<Text style={styles.euroIcon}>{getCurrency(currency).symbol}</Text>}
-                  right={getCurrency(currency).symbol}
-                  value={incomeForm.amount}
-                  onChangeText={(t) => setIncomeForm((f) => ({ ...f, amount: t }))}
-                  keyboardType="decimal-pad"
-                  placeholder="0"
-                  testID="income-amount"
-                />
-
-                <Dropdown<IncomeFrequency>
-                  label={t("income.frequency")}
-                  icon={<Feather name="calendar" size={18} color={GOLD} />}
-                  value={incomeForm.frequency}
-                  options={[
-                    { value: "monthly", label: t("freq.monthly"), hint: t("freq.monthlyHint") },
-                    { value: "annual", label: t("freq.annual"), hint: t("freq.annualHint") },
-                    { value: "monthOnce", label: t("freq.monthOnce"), hint: t("freq.monthOnceHint") },
-                  ]}
-                  onChange={(next) =>
-                    setIncomeForm((f) => ({
-                      ...f,
-                      frequency: next,
-                      variableMonth: next === "monthOnce" ? f.variableMonth ?? 11 : f.variableMonth,
-                    }))
-                  }
-                  testID="income-freq-dropdown"
-                />
-                {incomeForm.frequency === "monthOnce" && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 6, paddingVertical: 8, paddingHorizontal: 4 }}
-                  >
-                    {MONTH_KEYS_SHORT.map((key, i) => (
-                      <TouchableOpacity
-                        key={i}
-                        onPress={() => setIncomeForm((f) => ({ ...f, variableMonth: i }))}
-                        style={[styles.distribPill, incomeForm.variableMonth === i && styles.distribPillActive]}
-                        testID={`income-month-${i}`}
-                      >
-                        <Text style={[styles.distribPillText, incomeForm.variableMonth === i && styles.distribPillTextActive]}>
-                          {t(key)}
-                        </Text>
-                      </TouchableOpacity>
-                    ))}
-                  </ScrollView>
-                )}
-
-                {incomeForm.type === "salaire" && (
-                  <>
-                    <Dropdown<ProStatus>
-                      label={t("income.status")}
-                      icon={<Feather name="briefcase" size={18} color={GOLD} />}
-                      value={incomeForm.proStatus ?? "non-cadre"}
-                      options={(Object.keys(STATUS_LABEL) as ProStatus[]).map((s) => ({
-                        value: s,
-                        label: t(`status.${s}`),
-                        hint: `≈ ${STATUS_DEFAULT_CHARGES[s]} %`,
-                      }))}
-                      onChange={changeIncomeProStatus}
-                      testID="income-status-dropdown"
-                    />
-                    <Dropdown<"plein" | "partiel">
-                      label={t("income.timeMode")}
-                      icon={<Feather name="clock" size={18} color={GOLD} />}
-                      value={incomeForm.timeMode ?? "plein"}
-                      options={[
-                        { value: "plein", label: t("time.full") },
-                        { value: "partiel", label: t("time.part") },
-                      ]}
-                      onChange={(next) => setIncomeForm((f) => ({ ...f, timeMode: next }))}
-                      testID="income-time-dropdown"
-                    />
-                  </>
-                )}
-
-                <Field
-                  label={t("income.charges")}
-                  icon={<Feather name="percent" size={18} color={GOLD} />}
-                  right="%"
-                  value={incomeForm.chargesPercent}
-                  onChangeText={(t) => setIncomeForm((f) => ({ ...f, chargesPercent: t }))}
-                  keyboardType="decimal-pad"
-                  placeholder="0"
-                  hintText={TYPE_HINT[incomeForm.type]}
-                  testID="income-charges"
-                />
-              </ScrollView>
-              <View style={styles.sheetFooter}>
-                <TouchableOpacity
-                  onPress={saveIncome}
-                  style={styles.primaryBtn}
-                  testID="save-income"
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    {editingIncome ? t("btn.save") : t("btn.add")}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </KeyboardAvoidingView>
         </View>
+
+        {/* Sur iOS, une modale ne s'affiche par-dessus une autre que si elle
+            est rendue DEDANS. Rendue en frère, elle n'apparaît qu'à la
+            fermeture de la première — parfois en plusieurs exemplaires si
+            on a retapé entre-temps. Tout ce qui s'ouvre depuis les Réglages
+            vit donc ici, dans la modale des Réglages. */}
+        {/* Language Picker Modal */}
+        <LanguageSheetModal
+          visible={langPickerOpen}
+          lang={lang}
+          sheetHeight={sheetHeight}
+          t={t}
+          onSelect={(next) => {
+            setLang(next);
+            setLangPickerOpen(false);
+          }}
+          onClose={() => setLangPickerOpen(false)}
+        />
+
+        {/* Currency Picker Modal */}
+        <CurrencySheetModal
+          visible={currencyPickerOpen}
+          title={t("modal.chooseCurrency")}
+          selected={currency}
+          sheetHeight={sheetHeight}
+          closeTestID="close-currency-picker"
+          optionTestIDPrefix="currency-option-"
+          onSelect={(code) => {
+            setCurrencyPickerOpen(false);
+            void changeCurrency(code);
+          }}
+          onClose={() => setCurrencyPickerOpen(false)}
+        />
+
+        {/* City Picker Modal (2-step : pays → ville) */}
+        <CityPickerModal
+          visible={cityPickerOpen}
+          city={city}
+          pickerStep={pickerStep}
+          pickerCountry={pickerCountry}
+          citySearch={citySearch}
+          filteredCountries={filteredCountries}
+          globalCitySuggestions={globalCitySuggestions}
+          filteredCities={filteredCities}
+          sheetHeight={sheetHeight}
+          keyboardVerticalOffset={0}
+          t={t}
+          onCitySearchChange={setCitySearch}
+          onPickCountry={(code) => {
+            setPickerCountry(code);
+            setPickerStep("city");
+            setCitySearch("");
+          }}
+          onBackToCountry={() => { setPickerStep("country"); setCitySearch(""); }}
+          onPickCity={(next) => {
+            setCity(next);
+            setCityPickerOpen(false);
+            setCitySearch("");
+          }}
+          onClose={() => setCityPickerOpen(false)}
+        />
+
+        {/* City Info Modal */}
+        <CityInfoModal
+          visible={cityInfoOpen}
+          t={t}
+          onClose={() => setCityInfoOpen(false)}
+        />
+
+        <DeleteAccountSheet
+          visible={deleteOpen}
+          onClose={() => setDeleteOpen(false)}
+          onConfirm={confirmDeleteAccount}
+        />
+
+        <ConfirmModal
+          confirm={confirm}
+          t={t}
+          onCloseKeepingState={() => setConfirm({ ...confirm, open: false })}
+        />
+        {renderBirthday(bdayOpen)}
+        {tierUnlock.tier ? (
+          <TierUnlock
+            tier={tierUnlock.tier}
+            visible={tierUnlock.visible}
+            onClose={() => void tierUnlock.dismiss()}
+          />
+        ) : null}
+
       </Modal>
 
       {/* Add Custom Expense Item Modal */}
-      <Modal
-        visible={addItemFamily !== null}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setAddItemFamily(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => { Keyboard.dismiss(); setAddItemFamily(null); }}
-          />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
-            style={{ width: "100%" }}
-          >
-            <View style={[styles.sheet, { height: sheetHeight }]}>
-              <View style={styles.sheetHandle} />
-              <View style={styles.sheetHeader}>
-                <Text style={styles.sheetTitle}>
-                  {t("btn.add")} ·{" "}
-                  {addItemFamily === "epargne"
-                    ? t("family.epargne.short")
-                    : addItemFamily
-                      ? t(`family.${addItemFamily}.label`)
-                      : ""}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => setAddItemFamily(null)}
-                  testID="close-add-item"
-                >
-                  <Feather name="x" size={22} color={TEXT_2} />
-                </TouchableOpacity>
-              </View>
-              <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ paddingBottom: 8 }}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-              >
-                <Field
-                  label={t("income.name")}
-                  icon={<Feather name="tag" size={18} color={GOLD} />}
-                  value={newItemLabel}
-                  onChangeText={setNewItemLabel}
-                  placeholder={t("newCategoryName")}
-                  testID="new-item-label"
-                />
-                <Field
-                  label={`${t("converter.amount")} · ${t("freq.monthly")}`}
-                  icon={<Text style={styles.euroIcon}>{getCurrency(currency).symbol}</Text>}
-                  right={getCurrency(currency).symbol}
-                  value={newItemAmount}
-                  onChangeText={setNewItemAmount}
-                  keyboardType="decimal-pad"
-                  placeholder="0"
-                  testID="new-item-amount"
-                />
-              </ScrollView>
-              <View style={styles.sheetFooter}>
-                <TouchableOpacity
-                  onPress={saveNewItem}
-                  style={styles.primaryBtn}
-                  testID="save-new-item"
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.primaryBtnText}>{t("btn.add")}</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </KeyboardAvoidingView>
-        </View>
-      </Modal>
+      <AddItemModal
+        family={addItemFamily}
+        newItemLabel={newItemLabel}
+        newItemAmount={newItemAmount}
+        newItemMonths={newItemMonths}
+        currency={currency}
+        sheetHeight={sheetHeight}
+        keyboardVerticalOffset={0}
+        t={t}
+        onLabelChange={(v) => {
+          setNewItemLabel(v);
+          if (!newItemEmojiPicked) setNewItemEmoji(suggestEmoji(v));
+        }}
+        newItemEmoji={newItemEmoji}
+        onEmojiPicked={(e) => {
+          setNewItemEmoji(e);
+          setNewItemEmojiPicked(true);
+        }}
+        onAmountChange={setNewItemAmount}
+        onMonthsChange={setNewItemMonths}
+        onSave={saveNewItem}
+        onClose={() => setAddItemFamily(null)}
+      />
+
+      {/* Emoji d'un poste, nouveau ou existant */}
+      <EmojiPicker
+        visible={emojiFor !== null}
+        current={emojiFor?.emoji}
+        t={t}
+        onPick={(e) => {
+          if (emojiFor) updateItemEmoji(emojiFor.id, e);
+        }}
+        onClose={() => setEmojiFor(null)}
+      />
+
+      {/* Période d'un poste existant */}
+      <PeriodModal
+        item={periodItem}
+        t={t}
+        onSave={updateItemMonths}
+        onClose={() => setPeriodItem(null)}
+      />
 
       {/* Loan Modal */}
-      <Modal
+      <LoanModal
         visible={loanModalOpen}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setLoanModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => { Keyboard.dismiss(); setLoanModalOpen(false); }}
-          />
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            keyboardVerticalOffset={Platform.OS === "ios" ? insets.top : 0}
-            style={{ width: "100%" }}
-          >
-            <View style={[styles.sheet, { height: sheetHeight }]}>
-              <View style={styles.sheetHandle} />
-              <View style={styles.sheetHeader}>
-                <Text style={styles.sheetTitle}>
-                  {editingLoan ? t("modal.editLoan") : t("modal.newLoan")}
-                </Text>
-                <TouchableOpacity
-                  onPress={() => { Keyboard.dismiss(); setLoanModalOpen(false); }}
-                  testID="close-loan-modal"
-                >
-                  <Feather name="x" size={22} color={TEXT_2} />
-                </TouchableOpacity>
-              </View>
-
-              <ScrollView
-                style={{ flex: 1 }}
-                contentContainerStyle={{ paddingBottom: 8 }}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-              >
-                <Field
-                  label={t("label.loanName")}
-                  icon={<Feather name="tag" size={18} color={GOLD} />}
-                  value={form.name}
-                  onChangeText={(v) => setForm({ ...form, name: v })}
-                  placeholder={t("loan.placeholder")}
-                  testID="loan-name-input"
-                />
-
-                <Dropdown<LoanMode>
-                  label={t("label.loanMode")}
-                  icon={<Feather name="sliders" size={18} color={GOLD} />}
-                  value={form.mode ?? "computed"}
-                  options={[
-                    { value: "computed", label: t("label.loanComputed"), hint: t("label.loanComputedHint") },
-                    { value: "direct", label: t("label.loanDirect"), hint: t("label.loanDirectHint") },
-                  ]}
-                  onChange={(next) => setForm({ ...form, mode: next })}
-                  testID="loan-mode-dropdown"
-                />
-
-                {(form.mode ?? "computed") === "direct" ? (
-                  <Field
-                    label={t("label.loanMonthly")}
-                    icon={<Text style={styles.euroIcon}>{getCurrency(currency).symbol}</Text>}
-                    right={`${getCurrency(currency).symbol} ${t("label.perMonth")}`}
-                    value={form.directMonthly ?? "0"}
-                    onChangeText={(v) => setForm({ ...form, directMonthly: v })}
-                    keyboardType="decimal-pad"
-                    placeholder="0"
-                    hintText={t("label.loanMonthlyHint")}
-                    testID="loan-direct-monthly-input"
-                  />
-                ) : (
-                  <>
-                    <Field
-                      label={t("label.loanPrincipal")}
-                      icon={<Text style={styles.euroIcon}>{getCurrency(currency).symbol}</Text>}
-                      right={getCurrency(currency).symbol}
-                      value={form.principal}
-                      onChangeText={(v) => setForm({ ...form, principal: v })}
-                      keyboardType="decimal-pad"
-                      placeholder="0"
-                      testID="loan-principal-input"
-                    />
-                    <Field
-                      label={t("label.loanRate")}
-                      icon={<Feather name="percent" size={18} color={GOLD} />}
-                      right="%"
-                      value={form.ratePercent}
-                      onChangeText={(v) => setForm({ ...form, ratePercent: v })}
-                      keyboardType="decimal-pad"
-                      placeholder="0"
-                      testID="loan-rate-input"
-                    />
-                    <Field
-                      label={t("label.loanDuration")}
-                      icon={<Feather name="calendar" size={18} color={GOLD} />}
-                      right={t("label.years")}
-                      value={form.years}
-                      onChangeText={(v) => setForm({ ...form, years: v })}
-                      keyboardType="decimal-pad"
-                      placeholder="0"
-                      testID="loan-years-input"
-                    />
-                    <View style={styles.previewBox}>
-                      <Text style={styles.previewLabel}>{t("label.loanPreview")}</Text>
-                      <Text style={styles.previewValue} testID="loan-preview-monthly">
-                        {fmt(loanMonthlyPayment(form))}
-                      </Text>
-                    </View>
-                  </>
-                )}
-              </ScrollView>
-              <View style={styles.sheetFooter}>
-                <TouchableOpacity
-                  style={styles.primaryBtn}
-                  onPress={saveLoan}
-                  testID="save-loan-button"
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.primaryBtnText}>
-                    {editingLoan ? t("btn.save") : t("btn.add")}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </KeyboardAvoidingView>
-        </View>
-      </Modal>
+        editingLoan={editingLoan}
+        form={form}
+        setForm={setForm}
+        loanStartText={loanStartText}
+        setLoanStartText={setLoanStartText}
+        currency={currency}
+        sheetHeight={sheetHeight}
+        keyboardVerticalOffset={0}
+        t={t}
+        fmt={fmt}
+        humanRemaining={humanRemaining}
+        onSave={saveLoan}
+        onClose={() => setLoanModalOpen(false)}
+      />
 
       {/* Confirm Modal */}
-      <Modal
-        visible={confirm.open}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setConfirm({ ...confirm, open: false })}
-      >
-        <View style={styles.confirmBackdrop}>
-          <View style={styles.confirmBox}>
-            <Text style={styles.confirmTitle}>{confirm.title}</Text>
-            <Text style={styles.confirmMessage}>{confirm.message}</Text>
-            <View style={styles.confirmActions}>
-              <TouchableOpacity
-                style={styles.confirmCancelBtn}
-                onPress={() => setConfirm({ ...confirm, open: false })}
-                testID="confirm-cancel"
-              >
-                <Text style={styles.confirmCancelText}>{t("btn.cancel")}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.confirmOkBtn, confirm.danger && { backgroundColor: DANGER }]}
-                onPress={() => {
-                  const fn = confirm.onConfirm;
-                  setConfirm({ ...confirm, open: false });
-                  if (fn) fn();
-                }}
-                testID="confirm-ok"
-              >
-                <Text style={[styles.confirmOkText, confirm.danger && { color: "#fff" }]}>
-                  {confirm.confirmLabel || t("btn.confirm")}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <NotificationPrimer />
+      <ConfirmModal
+        confirm={settingsOpen ? { ...confirm, open: false } : confirm}
+        t={t}
+        onCloseKeepingState={() => setConfirm({ ...confirm, open: false })}
+      />
 
       {/* Modal : nouvelle version disponible sur l'App Store */}
-      <Modal
-        visible={!!updateInfo}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setUpdateInfo(null)}
-      >
-        <View style={styles.confirmBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFillObject}
-            onPress={() => setUpdateInfo(null)}
-          />
-          <View style={styles.confirmBox}>
-            <View style={{ alignItems: "center", marginBottom: 8 }}>
-              <View style={{
-                width: 56, height: 56, borderRadius: 28,
-                backgroundColor: "rgba(16,185,129,0.15)",
-                alignItems: "center", justifyContent: "center",
-                borderWidth: 1, borderColor: "rgba(16,185,129,0.4)",
-              }}>
-                <Feather name="download" size={26} color="#10B981" />
-              </View>
-            </View>
-            <Text style={styles.confirmTitle}>{t("update.title")}</Text>
-            <Text style={styles.confirmMessage}>
-              {interpolate(t("update.message"), {
-                current: updateInfo?.installedVersion ?? "",
-                latest: updateInfo?.storeVersion ?? "",
-              })}
-            </Text>
-            <View style={{ flexDirection: "row", gap: 10, marginTop: 18 }}>
-              <TouchableOpacity
-                style={[styles.infoCloseBtn, { flex: 1, backgroundColor: "rgba(255,255,255,0.06)" }]}
-                onPress={async () => {
-                  if (updateInfo) await dismissUpdate(updateInfo.storeVersion);
-                  setUpdateInfo(null);
-                }}
-                testID="update-later"
-              >
-                <Text style={styles.infoCloseText}>{t("update.later")}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.infoCloseBtn, { flex: 1, backgroundColor: "#10B981" }]}
-                onPress={() => {
-                  if (updateInfo?.appStoreUrl) Linking.openURL(updateInfo.appStoreUrl);
-                  setUpdateInfo(null);
-                }}
-                testID="update-now"
-              >
-                <Text style={[styles.infoCloseText, { color: "#0A0A0C" }]}>{t("update.now")}</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <UpdateModal
+        updateInfo={updateInfo}
+        t={t}
+        onDismiss={() => setUpdateInfo(null)}
+      />
     </SafeAreaView>
   );
 }
 
-function Section({
-  title,
-  subtitle,
-  action,
-  children,
-}: {
-  title: string;
-  subtitle?: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>{title}</Text>
-        {action}
-      </View>
-      {subtitle && <Text style={styles.sectionSubtitle}>{subtitle}</Text>}
-      {children}
-    </View>
-  );
-}
 
-function Field({
-  label,
-  icon,
-  right,
-  value,
-  onChangeText,
-  keyboardType,
-  placeholder,
-  testID,
-  hintText,
-  onDelete,
-  onLabelChange,
-  renameHint,
-}: {
-  label: string;
-  icon?: React.ReactNode;
-  right?: string;
-  value: string;
-  onChangeText: (t: string) => void;
-  keyboardType?: "default" | "numeric" | "decimal-pad";
-  placeholder?: string;
-  testID?: string;
-  hintText?: string;
-  onDelete?: () => void;
-  onLabelChange?: (next: string) => void;
-  renameHint?: string;
-}) {
-  const [focused, setFocused] = useState(false);
-  const handleFocus = () => {
-    setFocused(true);
-    if (value === "0") onChangeText("");
-  };
-  const handleBlur = () => {
-    setFocused(false);
-    if (value === "") onChangeText("0");
-  };
-  return (
-    <View>
-      <View style={[styles.inputWrap, focused && styles.inputWrapFocused]}>
-        {icon && <View style={styles.inputIcon}>{icon}</View>}
-        <View style={{ flex: 1 }}>
-          {onLabelChange ? (
-            <TextInput
-              style={[styles.inputLabel, styles.inputLabelEditable]}
-              value={label}
-              onChangeText={onLabelChange}
-              placeholder={renameHint ?? "Renomme cette catégorie"}
-              placeholderTextColor={TEXT_3}
-              selectTextOnFocus
-              returnKeyType="done"
-              testID={testID ? `${testID}-label` : undefined}
-            />
-          ) : (
-            <Text style={styles.inputLabel}>{label}</Text>
-          )}
-          <TextInput
-            style={styles.inputField}
-            value={value}
-            onChangeText={onChangeText}
-            onFocus={handleFocus}
-            onBlur={handleBlur}
-            keyboardType={keyboardType || "default"}
-            placeholder={placeholder}
-            placeholderTextColor={TEXT_3}
-            selectTextOnFocus
-            returnKeyType="done"
-            testID={testID}
-          />
-        </View>
-        {right && <Text style={styles.inputRight}>{right}</Text>}
-        {onDelete && (
-          <TouchableOpacity
-            onPress={onDelete}
-            style={styles.fieldDeleteBtn}
-            hitSlop={10}
-            testID={testID ? `${testID}-delete` : undefined}
-          >
-            <Feather name="x" size={14} color={TEXT_3} />
-          </TouchableOpacity>
-        )}
-      </View>
-      {hintText && <Text style={styles.fieldHint}>{hintText}</Text>}
-    </View>
-  );
-}
 
-type DropdownOption<T extends string> = { value: T; label: string; hint?: string };
 
-function Dropdown<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-  icon,
-  testID,
-}: {
-  label: string;
-  value: T;
-  options: DropdownOption<T>[];
-  onChange: (next: T) => void;
-  icon?: React.ReactNode;
-  testID?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const current = options.find((o) => o.value === value);
-  return (
-    <>
-      <TouchableOpacity
-        style={styles.inputWrap}
-        onPress={() => setOpen(true)}
-        testID={testID}
-        activeOpacity={0.8}
-      >
-        {icon && <View style={styles.inputIcon}>{icon}</View>}
-        <View style={{ flex: 1 }}>
-          <Text style={styles.inputLabel}>{label}</Text>
-          <Text style={styles.inputValue}>{current?.label ?? "—"}</Text>
-        </View>
-        <Feather name="chevron-down" size={20} color={TEXT_3} />
-      </TouchableOpacity>
-      <Modal
-        visible={open}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setOpen(false)}
-      >
-        <TouchableOpacity
-          activeOpacity={1}
-          style={styles.dropdownBackdrop}
-          onPress={() => setOpen(false)}
-        >
-          <View style={styles.dropdownSheet} onStartShouldSetResponder={() => true}>
-            <Text style={styles.dropdownTitle}>{label}</Text>
-            {options.map((opt) => {
-              const active = opt.value === value;
-              return (
-                <TouchableOpacity
-                  key={opt.value}
-                  style={[styles.dropdownItem, active && styles.dropdownItemActive]}
-                  onPress={() => {
-                    onChange(opt.value);
-                    setOpen(false);
-                  }}
-                  testID={testID ? `${testID}-opt-${opt.value}` : undefined}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.dropdownItemText, active && styles.dropdownItemTextActive]}>
-                      {opt.label}
-                    </Text>
-                    {opt.hint && <Text style={styles.dropdownItemHint}>{opt.hint}</Text>}
-                  </View>
-                  {active && <Feather name="check" size={16} color={GOLD} />}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </TouchableOpacity>
-      </Modal>
-    </>
-  );
-}
 
-function StatusPill({
-  label,
-  active,
-  onPress,
-  testID,
-}: {
-  label: string;
-  active: boolean;
-  onPress: () => void;
-  testID?: string;
-}) {
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      style={[styles.pill, active && styles.pillActive]}
-      testID={testID}
-      activeOpacity={0.8}
-    >
-      <Text style={[styles.pillText, active && styles.pillTextActive]}>{label}</Text>
-    </TouchableOpacity>
-  );
-}
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: BG },
-  scroll: { flex: 1 },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 40,
-    maxWidth: 720,
-    width: "100%",
-    alignSelf: "center",
-  },
 
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingTop: 8,
-    paddingBottom: 16,
-  },
-  eyebrow: {
-    color: GOLD,
-    fontSize: 11,
-    letterSpacing: 2,
-    textTransform: "uppercase",
-    fontWeight: "700",
-    marginBottom: 2,
-  },
-  title: { color: TEXT, fontSize: 32, fontWeight: "800", letterSpacing: -0.8 },
-  resetBtn: {
-    width: 40, height: 40, borderRadius: 20,
-    backgroundColor: SURFACE, borderWidth: 1, borderColor: BORDER,
-    alignItems: "center", justifyContent: "center",
-  },
-  headerActions: { flexDirection: "row", gap: 8 },
-  headerBtn: {
-    minWidth: 40, height: 40, paddingHorizontal: 10,
-    borderRadius: 20, backgroundColor: SURFACE,
-    borderWidth: 1, borderColor: BORDER,
-    alignItems: "center", justifyContent: "center",
-  },
-  headerBtnText: { color: TEXT, fontSize: 14, fontWeight: "800" },
-
-  currencyRow: {
-    flexDirection: "row", alignItems: "center",
-    paddingVertical: 14, paddingHorizontal: 8,
-    borderBottomWidth: 1, borderBottomColor: BORDER, gap: 12,
-  },
-  currencyRowActive: { backgroundColor: SURFACE },
-  currencyFlag: { fontSize: 24 },
-  currencyName: { color: TEXT, fontSize: 15, fontWeight: "600" },
-  currencyMeta: { color: TEXT_3, fontSize: 12, marginTop: 2 },
-  currencySymbol: {
-    backgroundColor: SURFACE_2, paddingHorizontal: 10, paddingVertical: 6,
-    borderRadius: 10, minWidth: 50, alignItems: "center",
-  },
-  currencySymbolText: { color: GOLD, fontSize: 13, fontWeight: "700" },
-
-  convResultBox: {
-    backgroundColor: SURFACE, borderRadius: 16,
-    borderWidth: 1, borderColor: BORDER,
-    padding: 18, marginTop: 8, alignItems: "center",
-  },
-  convResultLabel: {
-    color: TEXT_3, fontSize: 11, letterSpacing: 1.2,
-    textTransform: "uppercase", fontWeight: "700", marginBottom: 8,
-  },
-  convResultValue: { color: GOLD, fontSize: 28, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  convResultMeta: { color: TEXT_3, fontSize: 11, marginTop: 8 },
-
-  // Google-Translate-like converter
-  convCard: {
-    backgroundColor: SURFACE,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 20,
-    marginTop: 12,
-  },
-  convCardResult: { backgroundColor: SURFACE_2 },
-  convChip: {
-    flexDirection: "row", alignItems: "center", gap: 12,
-    paddingBottom: 14, marginBottom: 8,
-    borderBottomWidth: 1, borderBottomColor: BORDER,
-  },
-  convChipFlag: { fontSize: 30 },
-  convChipCode: { color: TEXT, fontSize: 14, fontWeight: "800", letterSpacing: 1 },
-  convChipName: { color: TEXT_3, fontSize: 12, marginTop: 2 },
-  convBigInput: {
-    color: TEXT, fontSize: 38, fontWeight: "800",
-    padding: 0, margin: 0, fontVariant: ["tabular-nums"],
-  },
-  convBigResult: {
-    color: GOLD, fontSize: 38, fontWeight: "800",
-    fontVariant: ["tabular-nums"], marginTop: 2,
-  },
-  convSymbolHint: {
-    color: TEXT_3, fontSize: 13, fontWeight: "600", marginTop: 4,
-  },
-  convRateMeta: {
-    color: TEXT_3, fontSize: 12, marginTop: 10,
-  },
-  convSwapWrap: {
-    flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 4,
-  },
-  convDivider: { flex: 1, height: 1, backgroundColor: BORDER },
-  convSwapBtn: {
-    width: 48, height: 48, borderRadius: 24, backgroundColor: GOLD,
-    alignItems: "center", justifyContent: "center",
-    shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 }, elevation: 6,
-  },
-
-  historyHeader: {
-    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
-    marginBottom: 8,
-  },
-  historyClear: { color: DANGER, fontSize: 12, fontWeight: "700" },
-  historyRow: {
-    flexDirection: "row", alignItems: "center",
-    backgroundColor: SURFACE, borderRadius: 14, padding: 14,
-    borderWidth: 1, borderColor: BORDER, marginBottom: 8,
-  },
-  historyMain: { color: TEXT, fontSize: 14, fontWeight: "700" },
-  historyMeta: { color: TEXT_3, fontSize: 11, marginTop: 4 },
-
-  tabBar: {
-    flexDirection: "row",
-    paddingVertical: 8,
-    paddingBottom: Platform.OS === "ios" ? 24 : 12,
-    paddingHorizontal: 8,
-    backgroundColor: "#0F0F12",
-    borderTopWidth: 1,
-    borderTopColor: BORDER,
-  },
-  tabBtn: { flex: 1, alignItems: "center", paddingVertical: 6, gap: 4 },
-  tabLabel: { color: TEXT_3, fontSize: 11, fontWeight: "600" },
-  tabLabelActive: { color: GOLD, fontWeight: "800" },
-
-  topSummary: {
-    backgroundColor: SURFACE,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 16,
-    marginBottom: 24,
-  },
-  onboardingCard: {
-    backgroundColor: SURFACE,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 20,
-    marginBottom: 24,
-  },
-  onboardingHeader: {
-    flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 14,
-  },
-  onboardingTitle: { color: TEXT, fontSize: 16, fontWeight: "800" },
-  onboardingStep: {
-    color: TEXT_2, fontSize: 13, lineHeight: 19, marginBottom: 10,
-  },
-  onboardingNum: { color: GOLD, fontWeight: "800" },
-  onboardingHl: { color: TEXT, fontWeight: "700" },
-  onboardingTip: {
-    color: TEXT_3, fontSize: 12, lineHeight: 18, marginTop: 4,
-    fontStyle: "italic",
-  },
-  topSummaryRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  topSummaryBlock: { flex: 1, alignItems: "center" },
-  topSummaryDivider: { width: 1, height: 36, backgroundColor: BORDER },
-  topSummaryLabel: {
-    color: TEXT_3, fontSize: 10, letterSpacing: 1.2,
-    textTransform: "uppercase", fontWeight: "700", marginBottom: 6,
-  },
-  topSummaryValue: {
-    color: TEXT, fontSize: 16, fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-
-  section: { marginBottom: 28 },
-  sectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  sectionTitle: { color: TEXT, fontSize: 17, fontWeight: "700", letterSpacing: 0.2 },
-  sectionSubtitle: {
-    color: TEXT_3, fontSize: 12, lineHeight: 17, marginBottom: 14, marginTop: -4,
-  },
-  addBtn: {
-    flexDirection: "row", alignItems: "center", backgroundColor: GOLD,
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, gap: 4,
-  },
-  addBtnText: { color: "#000", fontWeight: "700", fontSize: 13 },
-
-  inputWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: SURFACE,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: BORDER,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: 6,
-  },
-  inputWrapFocused: { borderColor: GOLD },
-  inputIcon: {
-    width: 36, height: 36, borderRadius: 10,
-    backgroundColor: SURFACE_2, alignItems: "center", justifyContent: "center",
-    marginRight: 12,
-  },
-  inputLabel: {
-    color: TEXT_3, fontSize: 11, letterSpacing: 0.8,
-    textTransform: "uppercase", fontWeight: "600", marginBottom: 2,
-  },
-  inputLabelEditable: { padding: 0, margin: 0, marginBottom: 2 },
-  euroIcon: { color: GOLD, fontSize: 18, fontWeight: "800" },
-  dismissKbBtn: {
-    position: "absolute",
-    bottom: Platform.OS === "ios" ? 16 : 24,
-    right: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: GOLD,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 20,
-    shadowColor: "#000",
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
-  },
-  dismissKbBtnText: { color: "#000", fontSize: 13, fontWeight: "800" },
-  inputField: {
-    color: TEXT, fontSize: 18, fontWeight: "600", padding: 0, margin: 0,
-  },
-  inputValue: { color: TEXT, fontSize: 18, fontWeight: "600" },
-  inputRight: { color: TEXT_2, fontSize: 16, fontWeight: "600", marginLeft: 8 },
-  fieldHint: {
-    color: TEXT_3, fontSize: 11, marginBottom: 10, paddingLeft: 4,
-  },
-  indexBadge: {
-    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, marginRight: 10,
-  },
-  indexBadgeText: { fontSize: 12, fontWeight: "700" },
-
-  infoRow: {
-    flexDirection: "row", alignItems: "center", gap: 6,
-    paddingHorizontal: 4, paddingVertical: 6,
-  },
-
-  toggleRow: {
-    flexDirection: "row", alignItems: "center",
-    backgroundColor: SURFACE_2, borderRadius: 14,
-    borderWidth: 1, borderColor: BORDER, padding: 14,
-  },
-  toggleLabel: {
-    color: TEXT, fontSize: 15, fontWeight: "600",
-  },
-  infoRowText: {
-    color: TEXT_3, fontSize: 12, textDecorationLine: "underline",
-  },
-
-  hint: {
-    color: TEXT_3, fontSize: 12, marginTop: 4, paddingHorizontal: 4, lineHeight: 18,
-  },
-
-  revenusSummary: {
-    backgroundColor: SURFACE_2, borderRadius: 14,
-    borderWidth: 1, borderColor: BORDER, padding: 14, marginTop: 6,
-  },
-  revenusRow: {
-    flexDirection: "row", justifyContent: "space-between",
-    alignItems: "center", paddingVertical: 4,
-  },
-  revenusLabel: { color: TEXT_2, fontSize: 13 },
-  revenusTotal: { color: TEXT, fontSize: 15, fontWeight: "700" },
-  revenusTotalMuted: { color: TEXT_3, fontSize: 14, fontWeight: "500" },
-  statusToggle: { flexDirection: "row", gap: 8, marginTop: 8, marginBottom: 12 },
-  modeToggleRow: { flexDirection: "row", gap: 8, marginBottom: 12 },
-  pillsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 4 },
-  pillSectionLabel: {
-    color: TEXT_3, fontSize: 11, letterSpacing: 1.2, textTransform: "uppercase",
-    fontWeight: "700", marginTop: 14, marginBottom: 8,
-  },
-  pill: {
-    flex: 1, paddingVertical: 10, paddingHorizontal: 10, borderRadius: 12,
-    borderWidth: 1, borderColor: BORDER, alignItems: "center", backgroundColor: SURFACE,
-  },
-  pillActive: { borderColor: GOLD, backgroundColor: "rgba(74,222,128,0.12)" },
-  pillText: { color: TEXT_2, fontSize: 12, fontWeight: "600" },
-  pillTextActive: { color: GOLD, fontWeight: "800" },
-
-  emptyCard: {
-    backgroundColor: SURFACE, borderRadius: 16, borderWidth: 1, borderColor: BORDER,
-    borderStyle: "dashed", padding: 24, alignItems: "center",
-  },
-  emptyTitle: { color: TEXT, fontSize: 15, fontWeight: "700", marginTop: 10, marginBottom: 4 },
-  emptyText: { color: TEXT_3, fontSize: 13, textAlign: "center", lineHeight: 18 },
-
-  loanItem: {
-    flexDirection: "row", alignItems: "center",
-    backgroundColor: SURFACE, borderRadius: 16, borderWidth: 1,
-    borderColor: BORDER, padding: 14, marginBottom: 10,
-  },
-  loanIcon: {
-    width: 40, height: 40, borderRadius: 12,
-    backgroundColor: SURFACE_2, alignItems: "center", justifyContent: "center", marginRight: 12,
-  },
-  loanName: { color: TEXT, fontSize: 15, fontWeight: "700", marginBottom: 2 },
-  loanMeta: { color: TEXT_3, fontSize: 12 },
-  loanMetaSmall: { color: TEXT_3, fontSize: 11 },
-  loanAmount: { color: COLOR_PRETS, fontSize: 15, fontWeight: "800" },
-  trashBtn: { marginLeft: 10, width: 32, height: 32, alignItems: "center", justifyContent: "center" },
-
-  expensesTotalRow: {
-    flexDirection: "row", justifyContent: "space-between",
-    alignItems: "center", marginTop: 10, paddingHorizontal: 4,
-  },
-  expensesTotalLabel: {
-    color: TEXT_3, fontSize: 12, letterSpacing: 1,
-    textTransform: "uppercase", fontWeight: "700",
-  },
-  expensesTotalValue: {
-    color: TEXT, fontSize: 15, fontWeight: "800", fontVariant: ["tabular-nums"],
-  },
-
-  hero: {
-    borderRadius: 24, overflow: "hidden",
-    borderWidth: 1, borderColor: BORDER,
-  },
-  heroOverlay: {
-    alignItems: "center", paddingVertical: 28, paddingHorizontal: 18,
-  },
-  heroLabel: {
-    fontSize: 11, letterSpacing: 2, fontWeight: "800", marginBottom: 18,
-  },
-  legendWrap: {
-    alignSelf: "stretch", marginTop: 24,
-    backgroundColor: "rgba(10,10,12,0.55)",
-    borderRadius: 16, padding: 12, gap: 6,
-  },
-  legendItem: {
-    flexDirection: "row", alignItems: "center",
-    paddingVertical: 6,
-  },
-  legendDot: { width: 10, height: 10, borderRadius: 5, marginRight: 10 },
-  legendText: { color: TEXT, flex: 1, fontSize: 13, fontWeight: "600" },
-  legendValue: {
-    color: TEXT, fontSize: 13, fontWeight: "800",
-    fontVariant: ["tabular-nums"],
-  },
-
-  modalBackdrop: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "flex-end",
-  },
-  sheet: {
-    backgroundColor: "#0F0F12",
-    borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    padding: 20, paddingBottom: 32,
-    borderWidth: 1, borderColor: BORDER,
-    height: Math.round(SCREEN_H * 0.85),
-    width: "100%",
-    maxWidth: 640,
-    alignSelf: "center",
-  },
-  sheetHandle: {
-    alignSelf: "center", width: 44, height: 4, borderRadius: 2,
-    backgroundColor: BORDER, marginBottom: 16,
-  },
-  sheetHeader: {
-    flexDirection: "row", justifyContent: "space-between",
-    alignItems: "center", marginBottom: 16,
-  },
-  sheetTitle: { color: TEXT, fontSize: 20, fontWeight: "800", flex: 1, marginRight: 12 },
-  searchWrap: {
-    flexDirection: "row", alignItems: "center",
-    backgroundColor: SURFACE, borderRadius: 12,
-    paddingHorizontal: 12, paddingVertical: 10,
-    borderWidth: 1, borderColor: BORDER, marginBottom: 10,
-  },
-  searchInput: { flex: 1, color: TEXT, fontSize: 15, marginLeft: 8, padding: 0 },
-  cityRow: {
-    flexDirection: "row", alignItems: "center",
-    paddingVertical: 14, paddingHorizontal: 8,
-    borderBottomWidth: 1, borderBottomColor: BORDER, gap: 10,
-  },
-  cityRowActive: { backgroundColor: SURFACE },
-  cityDot: { width: 10, height: 10, borderRadius: 5 },
-  cityName: { color: TEXT, fontSize: 15, fontWeight: "600" },
-  cityRegion: { color: TEXT_3, fontSize: 12, marginTop: 2 },
-  cityIndex: {
-    backgroundColor: SURFACE_2, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10,
-  },
-  cityIndexText: { fontSize: 12, fontWeight: "700" },
-  regionHeader: {
-    paddingHorizontal: 18,
-    paddingTop: 14,
-    paddingBottom: 6,
-    backgroundColor: "transparent",
-  },
-  regionHeaderText: {
-    color: TEXT_3,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
-  sourceLinkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 6,
-  },
-  sourceLinkText: {
-    color: GOLD,
-    fontSize: 13,
-    textDecorationLine: "underline",
-    flexShrink: 1,
-  },
-  cityEmpty: { paddingVertical: 24, alignItems: "center", gap: 6 },
-  cityEmptyTitle: { color: TEXT, fontSize: 14, fontWeight: "700" },
-  cityEmptyText: { color: TEXT_3, fontSize: 12, textAlign: "center", lineHeight: 18 },
-
-  familySub: {
-    color: TEXT_3, fontSize: 12, marginTop: -8, marginBottom: 12,
-    fontStyle: "italic", flex: 1, paddingRight: 8,
-  },
-  familySubRow: {
-    flexDirection: "row", alignItems: "flex-start", marginBottom: 4,
-  },
-  familyInfoBtn: {
-    flexDirection: "row", alignItems: "center", gap: 4,
-    backgroundColor: SURFACE_2, borderRadius: 12,
-    paddingHorizontal: 8, paddingVertical: 4, marginTop: -6,
-  },
-  familyInfoBtnText: { color: GOLD, fontSize: 11, fontWeight: "700" },
-
-  incomeRow: {
-    flexDirection: "row", alignItems: "center",
-    backgroundColor: SURFACE, borderRadius: 16, borderWidth: 1, borderColor: BORDER,
-    padding: 14, marginBottom: 10,
-  },
-  incomeIcon: {
-    width: 40, height: 40, borderRadius: 12,
-    backgroundColor: SURFACE_2, alignItems: "center", justifyContent: "center",
-    marginRight: 12,
-  },
-  incomeLabel: { color: TEXT, fontSize: 15, fontWeight: "700" },
-  incomeMeta: { color: TEXT_3, fontSize: 11, marginTop: 2 },
-  incomeNet: { color: GOLD, fontSize: 15, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  incomeMetaSmall: { color: TEXT_3, fontSize: 10, marginTop: 2 },
-  familyTotalRow: {
-    flexDirection: "row", justifyContent: "space-between", alignItems: "center",
-    marginTop: 6, paddingTop: 12, borderTopWidth: 1, borderTopColor: BORDER,
-  },
-  familyTotalLabel: { color: TEXT_2, fontSize: 12, fontWeight: "600" },
-  familyTotalValue: { fontSize: 16, fontWeight: "800", fontVariant: ["tabular-nums"] },
-  fieldDeleteBtn: {
-    width: 28, height: 28, borderRadius: 14, alignItems: "center",
-    justifyContent: "center", marginLeft: 6,
-  },
-
-  adviceCard: {
-    backgroundColor: SURFACE, borderRadius: 12, borderLeftWidth: 4,
-    borderTopWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderColor: BORDER,
-    padding: 14, marginBottom: 10,
-  },
-  adviceHeader: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
-  adviceTitle: { fontSize: 14, fontWeight: "800" },
-  adviceMessage: { color: TEXT_2, fontSize: 13, lineHeight: 19 },
-
-  exportBtn: {
-    flexDirection: "row", alignItems: "center", justifyContent: "center",
-    gap: 8, paddingVertical: 14, borderRadius: 16,
-  },
-  exportBtnPrimary: { backgroundColor: GOLD },
-  exportBtnTextDark: { color: "#000", fontSize: 14, fontWeight: "800" },
-
-  previewBox: {
-    backgroundColor: SURFACE, borderRadius: 16,
-    borderWidth: 1, borderColor: BORDER,
-    padding: 16, marginVertical: 14, alignItems: "center",
-  },
-  previewLabel: {
-    color: TEXT_3, fontSize: 11, letterSpacing: 1.2,
-    textTransform: "uppercase", fontWeight: "700", marginBottom: 6,
-  },
-  previewValue: { color: GOLD, fontSize: 26, fontWeight: "800" },
-
-  primaryBtn: {
-    backgroundColor: GOLD, borderRadius: 24, paddingVertical: 16,
-    alignItems: "center", marginTop: 6,
-  },
-  primaryBtnText: { color: "#000", fontWeight: "800", fontSize: 15 },
-
-  confirmBackdrop: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.75)",
-    alignItems: "center", justifyContent: "center", padding: 24,
-  },
-  confirmBox: {
-    width: "100%", maxWidth: 380, backgroundColor: "#141416",
-    borderRadius: 20, padding: 22, borderWidth: 1, borderColor: BORDER,
-  },
-  confirmTitle: { color: TEXT, fontSize: 18, fontWeight: "800", marginBottom: 8 },
-  confirmMessage: { color: TEXT_2, fontSize: 14, lineHeight: 20 },
-  confirmActions: { flexDirection: "row", gap: 10, marginTop: 18 },
-  confirmCancelBtn: {
-    flex: 1, paddingVertical: 14, borderRadius: 14,
-    borderWidth: 1, borderColor: BORDER, alignItems: "center", backgroundColor: "transparent",
-  },
-  confirmCancelText: { color: TEXT_2, fontWeight: "600", fontSize: 14 },
-  confirmOkBtn: {
-    flex: 1, paddingVertical: 14, borderRadius: 14,
-    alignItems: "center", backgroundColor: GOLD, marginTop: 10,
-  },
-  confirmOkText: { color: "#000", fontWeight: "800", fontSize: 14 },
-
-  dropdownBackdrop: {
-    flex: 1, backgroundColor: "rgba(0,0,0,0.7)",
-    alignItems: "center", justifyContent: "center", padding: 24,
-  },
-  dropdownSheet: {
-    width: "100%", maxWidth: 380, backgroundColor: "#141416",
-    borderRadius: 20, padding: 18, borderWidth: 1, borderColor: BORDER,
-  },
-  dropdownTitle: {
-    color: TEXT_3, fontSize: 11, fontWeight: "700", letterSpacing: 1.2,
-    textTransform: "uppercase", marginBottom: 12, paddingHorizontal: 4,
-  },
-  dropdownItem: {
-    flexDirection: "row", alignItems: "center",
-    paddingVertical: 14, paddingHorizontal: 12, borderRadius: 12,
-    marginBottom: 4,
-  },
-  dropdownItemActive: { backgroundColor: SURFACE_2 },
-  dropdownItemText: { color: TEXT, fontSize: 15, fontWeight: "600" },
-  dropdownItemTextActive: { color: GOLD, fontWeight: "800" },
-  dropdownItemHint: { color: TEXT_3, fontSize: 12, marginTop: 2 },
-
-  sheetFooter: {
-    paddingTop: 12, borderTopWidth: 1, borderTopColor: BORDER, marginTop: 4,
-  },
-
-  infoCloseBtn: {
-    paddingVertical: 14, paddingHorizontal: 24, borderRadius: 14,
-    alignItems: "center", justifyContent: "center",
-    backgroundColor: GOLD, marginTop: 18,
-  },
-  infoCloseText: { color: "#000", fontWeight: "800", fontSize: 14 },
-
-  variableDistribBox: {
-    backgroundColor: SURFACE, borderRadius: 16,
-    borderWidth: 1, borderColor: BORDER,
-    padding: 14, marginBottom: 14,
-  },
-  variableDistribLabel: {
-    color: TEXT_3, fontSize: 11, letterSpacing: 1,
-    textTransform: "uppercase", fontWeight: "700", marginBottom: 10,
-  },
-  distribPill: {
-    paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999,
-    borderWidth: 1, borderColor: BORDER, backgroundColor: SURFACE_2,
-  },
-  distribPillActive: { backgroundColor: GOLD, borderColor: GOLD },
-  distribPillText: { color: TEXT_2, fontSize: 12, fontWeight: "600" },
-  distribPillTextActive: { color: "#000", fontWeight: "800" },
-});

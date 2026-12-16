@@ -1,5 +1,8 @@
-import React from "react";
-import { View, Text, StyleSheet, ScrollView } from "react-native";
+import { alpha } from "../theme/accents";
+import { useAccent } from "../contexts/ThemeContext";
+import React, { useMemo } from "react";
+import { Feather } from "@expo/vector-icons";
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
 import { CurrencyCode, formatCurrency } from "../utils/currency";
 
 export type MonthRow = {
@@ -11,7 +14,6 @@ export type MonthRow = {
   remaining: number;
 };
 
-const GOLD = "#4ADE80";
 const SURFACE = "#141826";
 const SURFACE_2 = "#1C2130";
 const BORDER = "#2A3142";
@@ -28,6 +30,10 @@ type Props = {
   annualIncome: number;
   annualExpenses: number;
   currency: CurrencyCode;
+  /** Tap sur un mois : ouvre l'éditeur de ses revenus. */
+  onPressMonth?: (monthIndex: number) => void;
+  /** Mois dont au moins un revenu a été retouché ou coupé. */
+  editedMonths?: number[];
   labels: {
     netSmall: string;
     colMonth: string;
@@ -48,8 +54,12 @@ export default function MonthlyBreakdown({
   currency,
   annualIncome,
   annualExpenses,
+  onPressMonth,
+  editedMonths = [],
   labels,
 }: Props) {
+  const GOLD = useAccent().main;
+  const styles = useMemo(() => makeStyles(GOLD), [GOLD]);
   const fmt = (v: number) => formatCurrency(v, currency);
   const max = Math.max(...months.map((m) => Math.abs(m.remaining)), 1);
 
@@ -65,15 +75,23 @@ export default function MonthlyBreakdown({
           const positive = m.remaining >= 0;
           const isCurrent = m.index === currentMonthIndex;
           const ratio = Math.min(1, Math.abs(m.remaining) / max);
+          const edited = editedMonths.includes(m.index);
           return (
-            <View
+            <TouchableOpacity
               key={m.index}
               style={[styles.monthCard, isCurrent && styles.monthCardCurrent]}
               testID={`month-card-${m.index}`}
+              onPress={onPressMonth ? () => onPressMonth(m.index) : undefined}
+              disabled={!onPressMonth}
+              activeOpacity={0.8}
+              accessibilityRole={onPressMonth ? "button" : undefined}
             >
-              <Text style={[styles.monthName, isCurrent && { color: GOLD }]}>
-                {m.shortName.toUpperCase()}
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <Text style={[styles.monthName, isCurrent && { color: GOLD }]}>
+                  {m.shortName.toUpperCase()}
+                </Text>
+                {edited ? <View style={[styles.editedDot, { backgroundColor: GOLD }]} /> : null}
+              </View>
               <Text
                 style={[
                   styles.monthValue,
@@ -94,7 +112,7 @@ export default function MonthlyBreakdown({
                   ]}
                 />
               </View>
-            </View>
+            </TouchableOpacity>
           );
         })}
       </ScrollView>
@@ -117,17 +135,22 @@ export default function MonthlyBreakdown({
         {months.map((m) => {
           const positive = m.remaining >= 0;
           const isCurrent = m.index === currentMonthIndex;
+          const edited = editedMonths.includes(m.index);
           return (
-            <View
+            <TouchableOpacity
               key={m.index}
               style={[styles.tableRow, isCurrent && styles.tableRowCurrent]}
               testID={`month-row-${m.index}`}
+              onPress={onPressMonth ? () => onPressMonth(m.index) : undefined}
+              disabled={!onPressMonth}
+              activeOpacity={0.7}
             >
               <View style={{ flex: 1.1, flexDirection: "row", alignItems: "center" }}>
                 {isCurrent && <View style={styles.dot} />}
                 <Text style={[styles.td, isCurrent && { color: GOLD, fontWeight: "700" }]}>
                   {m.name}
                 </Text>
+                {edited ? <Feather name="edit-2" size={10} color={GOLD} style={{ marginLeft: 5 }} /> : null}
               </View>
               <Text style={[styles.tdNum, { flex: 1.4 }]}>
                 {fmt(m.income)}
@@ -147,7 +170,7 @@ export default function MonthlyBreakdown({
               >
                 {fmt(m.remaining)}
               </Text>
-            </View>
+            </TouchableOpacity>
           );
         })}
 
@@ -185,8 +208,10 @@ export default function MonthlyBreakdown({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (GOLD: string) =>
+  StyleSheet.create({
   cardsRow: { paddingVertical: 4, paddingRight: 12, gap: 10 },
+  editedDot: { width: 6, height: 6, borderRadius: 3 },
   monthCard: {
     width: 120,
     padding: 14,
@@ -198,7 +223,7 @@ const styles = StyleSheet.create({
   },
   monthCardCurrent: {
     borderColor: GOLD,
-    backgroundColor: "rgba(74,222,128,0.08)",
+    backgroundColor: alpha(GOLD, 0.08),
   },
   monthName: {
     color: TEXT_2,
@@ -243,7 +268,7 @@ const styles = StyleSheet.create({
   },
   th: {
     color: TEXT_3,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: 1,
     textTransform: "uppercase",
     fontWeight: "700",
@@ -256,7 +281,7 @@ const styles = StyleSheet.create({
     borderBottomColor: "rgba(39,39,42,0.5)",
   },
   tableRowCurrent: {
-    backgroundColor: "rgba(74,222,128,0.08)",
+    backgroundColor: alpha(GOLD, 0.08),
     borderRadius: 8,
     paddingHorizontal: 6,
     marginHorizontal: -6,
@@ -286,7 +311,7 @@ const styles = StyleSheet.create({
   },
   totalLabel: {
     color: TEXT_3,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: 1.4,
     textTransform: "uppercase",
     fontWeight: "700",
@@ -308,4 +333,4 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
   },
-});
+  });

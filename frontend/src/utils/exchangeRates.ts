@@ -19,6 +19,8 @@ export type RatesPayload = {
 const PEGGED_TO_EUR: Partial<Record<CurrencyCode, number>> = {
   XOF: 655.957,
   XAF: 655.957,
+  // Franc Pacifique : 1 000 F CFP = 8,38 EUR, parité fixe.
+  XPF: 1000 / 8.38,
 };
 
 export async function loadCachedRates(): Promise<RatesPayload | null> {

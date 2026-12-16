@@ -1,7 +1,7 @@
 {
   "cli": {
     "version": ">= 12.0.0",
-    "appVersionSource": "remote"
+    "appVersionSource": "local"
   },
   "build": {
     "development": {
@@ -16,12 +16,36 @@
       }
     },
     "production": {
-      "autoIncrement": true,
       "channel": "production"
+    },
+    "test": {
+      "channel": "test",
+      "android": {
+        "buildType": "app-bundle"
+      }
+    },
+    "sandbox": {
+      "channel": "sandbox",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "store": {
+      "extends": "production"
     }
   },
   "submit": {
     "production": {
+      "ios": {
+        "ascAppId": "6763551701"
+      }
+    },
+    "test": {
+      "ios": {
+        "ascAppId": "6763551701"
+      }
+    },
+    "store": {
       "ios": {
         "ascAppId": "6763551701"
       }
